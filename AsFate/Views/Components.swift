@@ -24,13 +24,14 @@ struct AvatarView: View {
 
 struct Wordmark: View {
     var size: CGFloat = 28
+    var color: Color = Theme.gold
     var body: some View {
         // The name is long: it shrinks to fit beside the header buttons.
         Text("As Fate Would Have It")
             .font(Theme.display(size))
             .lineLimit(1)
             .minimumScaleFactor(0.5)
-            .foregroundStyle(Theme.gold)
+            .foregroundStyle(color)
     }
 }
 

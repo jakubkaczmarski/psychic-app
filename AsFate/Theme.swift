@@ -10,28 +10,28 @@ extension Color {
     }
 }
 
-/// Antique print: aged parchment, sepia ink and vermilion rubrics, after hand-coloured tarot
-/// decks and celestial maps. Hairline frames and a high-contrast serif keep it spare.
-/// Colour is saved for the tarot cards (see `TarotArt`).
+/// Night collage: a navy sky, cream type and gold, with a high-contrast serif and hairline frames.
+/// Parchment survives as scraps of torn paper laid over the sky (`Paper`, `paperScrap`), and the
+/// tarot cards keep their own colours (see `TarotArt`).
 enum Theme {
-    static let bg = Color(hex: 0xEFE2C6)
-    static let surface = Color(hex: 0xF6ECD6)
-    static let surfaceRaised = Color(hex: 0xFAF2E0)
-    static let surfaceSelected = Color(hex: 0xEBD5A8)
-    static let cardFace = Color(hex: 0xF3E6C8)
-    static let border = Color(hex: 0xD2BF99)
-    static let borderStrong = Color(hex: 0x8A6F4A)
-    static let text = Color(hex: 0x2E2117)
-    static let textBright = Color(hex: 0x1E140C)
-    static let textSoft = Color(hex: 0x4A3A2C)
-    static let muted = Color(hex: 0x6E5C4A)
-    static let faint = Color(hex: 0x8A7864)
-    /// The accent. Vermilion, like a manuscript's rubrics; named `gold` from the earlier dark theme.
-    static let gold = Color(hex: 0xAE3A24)
-    static let onGold = Color(hex: 0xFBF1DC)
-    static let online = Color(hex: 0x4E7A4A)
-    /// Second accent for small lines of colour (moods, typing dots): a dusty lapis.
-    static let lilac = Color(hex: 0x3F5E8C)
+    /// Matches the bottom of `NightSky`, so bars pinned to the bottom of a screen blend into it.
+    static let bg = Color(hex: 0x0A1028)
+    static let surface = Color(hex: 0x0F1838)
+    static let surfaceRaised = Color(hex: 0x18234F)
+    static let surfaceSelected = Color(hex: 0x26315F)
+    static let cardFace = Color(hex: 0x18234F)
+    static let border = Color(hex: 0x2B3868)
+    static let borderStrong = Color(hex: 0x8E7A45)
+    static let text = Color(hex: 0xF4E9D2)
+    static let textBright = Color(hex: 0xFBF4E4)
+    static let textSoft = Color(hex: 0xD9CFBA)
+    static let muted = Color(hex: 0xAAA8BC)
+    static let faint = Color(hex: 0x8486A2)
+    static let gold = Color(hex: 0xE2B659)
+    static let onGold = Color(hex: 0x0B1330)
+    static let online = Color(hex: 0x9BD3A8)
+    /// Second accent for small lines of colour (moods, typing dots): a pale moonlit blue.
+    static let lilac = Color(hex: 0xA9BCEB)
 
     /// Corner radius of tiles, sheets and bubbles: nearly square, like a framed panel.
     static let radius: CGFloat = 6

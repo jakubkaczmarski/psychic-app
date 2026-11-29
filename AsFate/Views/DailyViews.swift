@@ -1,80 +1,5 @@
 import SwiftUI
 
-/// Home screen tile: today's card, read by your psychic, with a streak.
-struct DailyCardTile: View {
-    @EnvironmentObject var app: AppState
-
-    var body: some View {
-        let p = app.matchedPsychic
-        let card = app.todaysCard
-        let revealed = app.revealedToday
-
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                EyebrowText("Card of the day")
-                Spacer()
-                if app.dailyStreak > 0 {
-                    Label("\(app.dailyStreak) day\(app.dailyStreak == 1 ? "" : "s")", systemImage: "flame.fill")
-                        .labelStyle(.titleAndIcon)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.gold)
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(Theme.gold.opacity(0.12), in: Theme.chip)
-                        .accessibilityLabel("\(app.dailyStreak) day streak")
-                }
-            }
-
-            Button {
-                withAnimation(.spring(response: 0.55, dampingFraction: 0.8)) { app.revealDailyCard() }
-            } label: {
-                HStack(alignment: .top, spacing: 16) {
-                    TarotTile(card: card, revealed: revealed, compact: true)
-                        .frame(width: 84)
-                    VStack(alignment: .leading, spacing: 6) {
-                        if revealed {
-                            Text(card.name).font(Theme.display(22)).foregroundStyle(Theme.gold)
-                            HStack(alignment: .top, spacing: 8) {
-                                AvatarView(psychic: p, size: 24)
-                                Text(Daily.morningMessage(psychicID: p.id, name: firstName, card: card))
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(Theme.textSoft)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        } else {
-                            Text("Tap to turn your card").font(Theme.display(22)).foregroundStyle(Theme.textBright)
-                            Text("\(p.short) will read it for you.")
-                                .font(.system(size: 14))
-                                .foregroundStyle(Theme.muted)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            // Not `.disabled`, which would dim the revealed reading; tapping again does nothing.
-            .allowsHitTesting(!revealed)
-            .accessibilityHint(revealed ? "" : "Reveals today's card")
-
-            if revealed {
-                Button { app.askAboutDailyCard() } label: {
-                    Label("Ask \(p.short) about it", systemImage: "bubble.left.and.text.bubble.right")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.onGold)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Theme.gold, in: Theme.chip)
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardSurface(strong: true)
-    }
-
-    private var firstName: String { app.userName.trimmingCharacters(in: .whitespaces) }
-}
-
 /// Explains morning messages before iOS asks for notification permission.
 struct MorningMessagesPrimer: View {
     @EnvironmentObject var app: AppState
@@ -159,8 +84,8 @@ struct MorningMessagesPrimer: View {
                 .frame(minHeight: 44)
             }
         }
-        .background(Theme.bg.ignoresSafeArea())
-        .preferredColorScheme(.light)
+        .background(NightSky().ignoresSafeArea())
+        .preferredColorScheme(.dark)
     }
 
     private func point(_ symbol: String, _ text: String) -> some View {

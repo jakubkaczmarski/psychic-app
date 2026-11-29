@@ -47,7 +47,7 @@ struct ChatView: View {
             }
             .animation(.easeOut(duration: 0.2), value: app.typingFor)
         }
-        .background(Theme.bg)
+        .background(NightSky().ignoresSafeArea())
         .safeAreaInset(edge: .bottom) {
             if app.isLimitReached { limitBar } else { composer }
         }
@@ -57,7 +57,7 @@ struct ChatView: View {
             if psychic.id == "zephyr", !busy { app.performRitual(with: psychic) }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Theme.bg, for: .navigationBar)
+        .toolbarBackground(Night.skyTop, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Button { app.path.append(.profile(psychic.id)) } label: {

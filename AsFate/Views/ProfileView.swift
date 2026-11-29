@@ -60,7 +60,7 @@ struct ProfileView: View {
             .padding(.horizontal, 22)
             .padding(.bottom, 20)
         }
-        .background(Theme.bg)
+        .background(NightSky().ignoresSafeArea())
         .safeAreaInset(edge: .bottom) {
             Button("Start a reading with \(psychic.short)") { app.openChat(psychic) }
                 .buttonStyle(GoldButtonStyle())
@@ -70,6 +70,6 @@ struct ProfileView: View {
                 .background(Theme.bg)
         }
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Theme.bg, for: .navigationBar)
+        .toolbarBackground(Night.skyTop, for: .navigationBar)
     }
 }

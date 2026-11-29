@@ -109,7 +109,7 @@ struct PaywallView: View {
                     .multilineTextAlignment(.center)
             }
         }
-        .background(Theme.bg.ignoresSafeArea())
+        .background(NightSky().ignoresSafeArea())
         .onAppear {
             shownAt = Date()
             Analytics.paywallViewed()

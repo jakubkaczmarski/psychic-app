@@ -232,6 +232,10 @@ To use Psychic Studio, deploy `studio/` as a second service with a persistent vo
 - Add real user accounts or App Attest if you need stronger protection than per-device limits.
 - Replace the 200 px portraits with full-resolution exports, add an app icon, and set your own bundle identifier and team.
 
+## Look
+
+The app is a night collage: a navy starry sky (`NightSky`), cream type and gold, with the card of the day on a midnight panel and the smaller home tiles as scraps of torn parchment (`Paper`, `paperScrap`). Colours are in `AsFate/Theme.swift`; the sky, torn edges, moon phases and the card-of-the-day tile are in `AsFate/Views/NightCollage.swift`. On wide screens (an unfolded iPhone Duo) the home screen shows the psychics as a row of portrait cards and, on its side, splits into two pages.
+
 ## Card artwork
 
 The tarot card faces are Pamela Colman Smith's illustrations for the Rider-Waite-Smith deck (1910), which are in the public domain. All 78 scans come from Wikimedia Commons (`RWS Tarot 00 Fool.jpg` and the other major arcana, `Cups01.jpg` to `Cups14.jpg`, and the same for `Wands`, `Swords` and `Pents`), resized to 480 pixels wide in `AsFate/Assets.xcassets/tarot_*.imageset`. A card without a scan falls back to the art drawn in `TarotArt.swift`.

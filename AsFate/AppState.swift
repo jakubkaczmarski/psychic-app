@@ -365,8 +365,10 @@ final class AppState: ObservableObject {
     /// Signs out here if Apple says the person has stopped using their Apple Account with this app.
     func checkAppleCredential() {
         guard let account else { return }
-        ASAuthorizationAppleIDProvider().getCredentialState(forUserID: account.appleUserID) { state, _ in
-            guard state == .revoked else { return }
+        ASAuthorizationAppleIDProvider().getCredentialState(forUserID: account.appleUserID) { state, error in
+            // When the check itself fails (offline, no Apple Account on the device) the state reads as
+            // revoked too, so only a clean answer counts.
+            guard error == nil, state == .revoked else { return }
             Task { @MainActor in self.forgetAccount() }
         }
     }

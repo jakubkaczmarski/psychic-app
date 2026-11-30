@@ -22,7 +22,12 @@ enum SessionStore {
         kSecAttrAccount as String: "session",
     ]
 
+    /// Used when the Keychain can't be written (an unsigned simulator build has no access to it):
+    /// the session then lasts until the app is closed, instead of failing silently.
+    private static var inMemory: String?
+
     static func load() -> String? {
+        if let inMemory { return inMemory }
         var request = query
         request[kSecReturnData as String] = true
         request[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -37,10 +42,11 @@ enum SessionStore {
         item[kSecValueData as String] = Data(token.utf8)
         // Readable after the first unlock, so a check made while the phone is locked still works.
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(item as CFDictionary, nil)
+        inMemory = SecItemAdd(item as CFDictionary, nil) == errSecSuccess ? nil : token
     }
 
     static func clear() {
+        inMemory = nil
         SecItemDelete(query as CFDictionary)
     }
 }

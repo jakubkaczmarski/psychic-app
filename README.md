@@ -125,6 +125,17 @@ Each psychic remembers your earlier visits with them.
 - Everything is stored on the phone (UserDefaults). The server keeps nothing between requests, apart from readings for two.
 - Debug builds have **Settings → Debug: pretend a day has passed** for testing.
 
+### Reading for two
+Two friends each draw a card, at different times, and the psychic reads the pair.
+
+- **Start:** the "Read with a friend" tile on the home screen. Pick what it's about (friendship, love or a shared question) and draw a card. Your own psychic does the reading.
+- **Invite:** the app shows a six-character code and shares a link. The link opens a web page with an "Open in As Fate" button (`asfate://pair/<code>`); someone without the app installs it and types the code under "I have a code from a friend".
+- **Join:** the friend sees who invited them and what about, enters a name and draws. They never get the inviter's card.
+- **Reading:** written once by the server and the same for both. The inviter's screen updates while it's open, and the app checks again whenever it comes to the front. There is no push notification yet.
+- **After:** it is kept in the readings list on both phones and can be shared as an image.
+- Without Fate+, one reading for two can be started per week (checked on the phone, like the daily messages). Joining a friend's reading is always free.
+- It needs the live server with a database; in demo mode the start screen says so.
+
 ### Daily: card of the day, moods and morning messages
 Everything daily is worked out on the phone from the date (`AsFate/Daily.swift`), so it needs no server and stays the same all day.
 
@@ -239,6 +250,9 @@ To use Psychic Studio, deploy `studio/` as a second service with a persistent vo
 | `AsFate/Rituals.swift` | Each psychic's ritual (moon phase, forecast, tea leaves, crystal ball, playing card) and welcome-back line |
 | `AsFate/Views/Onboarding/` | Onboarding flow, three-card draw, share image and personalised paywall |
 | `AsFate/ReadingClient.swift` | Calls the server and reads the streamed reply |
+| `AsFate/Pair.swift` | Readings for two: the model, invite links and codes, and the server calls |
+| `AsFate/Views/Pair/` | Start and join screens, the reading for two itself, its share image, home tile and list row |
+| `AsFate-Info.plist` | The `asfate://` link scheme. Everything else in the Info.plist comes from the build settings |
 | `AsFate/PsychicPhotos.swift` | Psychic photos changed in Psychic Studio. When the app becomes active it asks `/v1/psychics` for photo versions and downloads only photos whose version changed, saving them on the phone (Application Support), so they aren't fetched every launch and work offline. Without one, the built-in photo is used |
 | `AsFate/Views/` | Welcome, Home, Profile, Chat, Readings and Settings screens |
 | `AsFate/Resources/` | Psychic portraits, and planet textures in `Planets/` (CC BY 4.0, Solar System Scope) |

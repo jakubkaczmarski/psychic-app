@@ -44,6 +44,7 @@ struct HomeView: View {
                             .frame(width: (geo.size.width - 40 - 30) * 0.4)
                             VStack(alignment: .leading, spacing: 18) {
                                 psychicGallery
+                                PairTile { app.path.append(.pairStart) }.paperScrap(seed: 53, tilt: 0.5)
                                 CosmosTile { showCosmos = true }.paperScrap(seed: 11, tilt: -0.5)
                                 HStack(alignment: .top, spacing: 14) {
                                     if !app.morningMessagesOn && !app.morningPromptDismissed {
@@ -57,6 +58,7 @@ struct HomeView: View {
                         hero(size: 40, night: true)
                         psychicGallery
                         NightDailyCard()
+                        PairTile { app.path.append(.pairStart) }.paperScrap(seed: 53, tilt: 0.4)
                         CosmosTile { showCosmos = true }.paperScrap(seed: 11, tilt: -0.4)
                         if !app.morningMessagesOn && !app.morningPromptDismissed {
                             morningPrompt.paperScrap(seed: 23, tilt: 0.5)
@@ -125,6 +127,7 @@ struct HomeView: View {
     private var tiles: some View {
         VStack(alignment: .leading, spacing: 22) {
             NightDailyCard(cardWidth: 92)
+            PairTile { app.path.append(.pairStart) }.paperScrap(seed: 53, tilt: 0.5)
             CosmosTile { showCosmos = true }.paperScrap(seed: 11, tilt: -0.5)
             if !app.morningMessagesOn && !app.morningPromptDismissed {
                 morningPrompt.paperScrap(seed: 23, tilt: 0.6)
@@ -189,8 +192,8 @@ struct HomeView: View {
                     .frame(width: 44, height: 44)
                     .overlay(Circle().stroke(ring, lineWidth: 1))
                     .overlay(alignment: .topTrailing) {
-                        if !app.readings.isEmpty {
-                            Text("\(app.readings.count)")
+                        if app.readings.count + app.pairReadings.count > 0 {
+                            Text("\(app.readings.count + app.pairReadings.count)")
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(Theme.onGold)
                                 .frame(minWidth: 18, minHeight: 18)

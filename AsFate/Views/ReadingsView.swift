@@ -12,7 +12,7 @@ struct ReadingsView: View {
                         .font(.system(size: 15)).foregroundStyle(Theme.muted)
                 }
 
-                if app.readings.isEmpty {
+                if app.readings.isEmpty && app.pairReadings.isEmpty {
                     VStack(spacing: 14) {
                         RoundedRectangle(cornerRadius: 10)
                             .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
@@ -37,6 +37,13 @@ struct ReadingsView: View {
                             ReadingRow(psychic: entry.psychic, messages: entry.messages)
                         }
                         .buttonStyle(.plain)
+                    }
+                    if !app.pairReadings.isEmpty {
+                        EyebrowText("Readings for two").padding(.top, app.readings.isEmpty ? 0 : 10)
+                        ForEach(app.pairReadings) { pair in
+                            NavigationLink(value: Route.pair(pair.id)) { PairReadingRow(pair: pair) }
+                                .buttonStyle(.plain)
+                        }
                     }
                 }
             }

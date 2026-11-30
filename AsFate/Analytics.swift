@@ -50,6 +50,11 @@ enum Analytics {
         case visitStarted = "Chat.visitStarted"
         /// A reply arrived after the free messages ran out and is shown blurred.
         case replyLocked = "Chat.replyLocked"
+        // Readings for two
+        case pairStarted = "Pair.started"
+        case pairJoined = "Pair.joined"
+        /// The psychic's reading of the two cards arrived on this phone.
+        case pairCompleted = "Pair.completed"
         // Daily habits and retention
         case activeDay = "App.activeDay"
         case dailyCardRevealed = "Daily.cardRevealed"

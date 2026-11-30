@@ -28,6 +28,8 @@ struct AsFateApp: App {
             if phase == .active {
                 app.refreshMorningMessages()
                 app.syncPhotos()
+                // A friend may have drawn their card while the app was closed.
+                app.refreshOpenPairs()
                 Analytics.appBecameActive()
             }
         }
@@ -48,6 +50,9 @@ struct RootView: View {
                             case .profile(let id): ProfileView(psychic: Catalog.psychic(id))
                             case .chat(let id): ChatView(psychic: Catalog.psychic(id))
                             case .readings: ReadingsView()
+                            case .pairStart: PairStartView()
+                            case .pairJoin(let code): PairJoinView(code: code)
+                            case .pair(let id): PairView(id: id)
                             }
                         }
                 }
@@ -57,5 +62,11 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.3), value: app.onboarded)
+        // An invite to a reading for two: asfate://pair/<code>.
+        .onOpenURL { app.openPairLink($0) }
+        // A link opened before onboarding was finished waits until the app is ready for it.
+        .onChange(of: app.onboarded) { _, onboarded in
+            if onboarded, let code = app.pendingPairCode { app.openPair(code: code) }
+        }
     }
 }

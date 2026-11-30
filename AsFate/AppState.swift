@@ -38,6 +38,15 @@ final class AppState: ObservableObject {
     @Published var threads: [String: [ChatMessage]] { didSet { saveThreads() } }
     /// Readings for two this phone started or joined, newest first.
     @Published private(set) var pairReadings: [PairReading] { didSet { savePairReadings() } }
+    /// The avatar you picked for readings for two and your friends list (see `AvatarChoice`). Nil: your initial.
+    @Published var avatarID: String? {
+        didSet {
+            defaults.set(avatarID, forKey: "avatar")
+            guard avatarID != oldValue, account != nil, let client else { return }
+            let avatar = avatarID
+            Task { try? await client.saveAvatar(avatar) }
+        }
+    }
     /// The signed-in account, if any. Only readings for two need one.
     @Published private(set) var account: Account? {
         didSet {
@@ -114,6 +123,7 @@ final class AppState: ObservableObject {
         } else {
             pairReadings = []
         }
+        avatarID = AvatarChoice.find(defaults.string(forKey: "avatar"))?.id
         if let data = defaults.data(forKey: "account"), let saved = try? JSONDecoder().decode(Account.self, from: data) {
             account = saved
         } else {
@@ -358,9 +368,11 @@ final class AppState: ObservableObject {
         let code = credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) }
         let name = userName.trimmingCharacters(in: .whitespacesAndNewlines)
         let signedIn = try await pairClient().signIn(identityToken: identityToken, nonce: nonce.raw, authorizationCode: code,
-                                                     name: name, psychicID: matchedPsychicID)
+                                                     name: name, psychicID: matchedPsychicID, avatar: avatarID)
         SessionStore.save(signedIn.token)
         account = Account(id: signedIn.user.id, name: signedIn.user.name, appleUserID: credential.user)
+        // An account that already had an icon keeps it: the one saved on the server replaces this phone's avatar pick.
+        if let saved = AvatarChoice.find(signedIn.user.avatar) { avatarID = saved.id }
         Analytics.track(.signedIn)
         sendPushToken()
     }
@@ -439,7 +451,8 @@ final class AppState: ObservableObject {
     func startPair(name: String, theme: PairTheme, question: String, friendID: String? = nil) async throws -> PairReading {
         let client = try pairClient()
         let pair = try await withSession {
-            try await client.startPair(psychicID: matchedPsychicID, userName: name, theme: theme, question: question, friendID: friendID)
+            try await client.startPair(psychicID: matchedPsychicID, userName: name, theme: theme, question: question,
+                                       friendID: friendID, avatar: avatarID)
         }
         if !isPlus { defaults.set(Date().timeIntervalSince1970, forKey: "pairFreeStart") }
         keep(pair)
@@ -458,15 +471,16 @@ final class AppState: ObservableObject {
     /// Joins a friend's reading: draws your card, and the psychic starts on the pair.
     func joinPair(code: String, name: String) async throws -> PairReading {
         let client = try pairClient()
-        let pair = try await withSession { try await client.joinPair(code: code, userName: name) }
+        let pair = try await withSession { try await client.joinPair(code: code, userName: name, avatar: avatarID) }
         keep(pair)
         Analytics.track(.pairJoined, ["theme": pair.theme.rawValue, "psychic": pair.psychicId])
         return pair
     }
 
     /// Asks the server where one reading stands. Quietly does nothing if it can't be reached.
-    func refreshPair(_ id: String) async {
-        guard let pair = pairReading(id), pair.isOpen, let client else { return }
+    /// `evenIfDone` also re-reads a finished one, to pick up anything saved before the app knew about it (avatars).
+    func refreshPair(_ id: String, evenIfDone: Bool = false) async {
+        guard let pair = pairReading(id), pair.isOpen || evenIfDone, let client else { return }
         if case .mine(let fresh)? = try? await client.pair(code: pair.code) { keep(fresh) }
     }
 

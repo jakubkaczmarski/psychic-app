@@ -140,8 +140,11 @@ test("signing in creates the account once and returns a working session", { skip
   assert.equal(again.body.user.psychicId, "selene");
   assert.notEqual(again.body.token, first.body.token);
 
-  const renamed = await call("PATCH", "/v1/me", { token: again.body.token, body: { name: " Anastasia ", psychicId: "kaz" } });
-  assert.deepEqual(renamed.body.user, { id: first.body.user.id, name: "Anastasia", psychicId: "kaz" });
+  const renamed = await call("PATCH", "/v1/me", { token: again.body.token, body: { name: " Anastasia ", psychicId: "kaz", avatar: "moon" } });
+  assert.deepEqual(renamed.body.user, { id: first.body.user.id, name: "Anastasia", psychicId: "kaz", avatar: "moon" });
+  // Leaving the avatar out keeps it; null or something that isn't an avatar id clears it.
+  assert.equal((await call("PATCH", "/v1/me", { token: again.body.token, body: { name: "Ana" } })).body.user.avatar, "moon");
+  assert.equal((await call("PATCH", "/v1/me", { token: again.body.token, body: { avatar: "<script>" } })).body.user.avatar, null);
   assert.equal((await call("PATCH", "/v1/me", { token: again.body.token, body: { psychicId: "nobody" } })).status, 400);
 });
 

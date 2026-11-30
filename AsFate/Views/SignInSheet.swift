@@ -1,7 +1,7 @@
 import AuthenticationServices
 import SwiftUI
 
-/// Asks for Sign in with Apple, saying why. Shown when someone starts or joins a reading for two,
+/// Asks for Sign in with Apple, saying why, and lets the person pick their icon for the new account. Shown when someone starts or joins a reading for two,
 /// and from Settings. `onSignedIn` runs once the account is ready, so the step that needed it can carry on.
 struct SignInSheet: View {
     @EnvironmentObject var app: AppState
@@ -23,6 +23,16 @@ struct SignInSheet: View {
                 point("person.crop.circle.badge.checkmark", "No password, and no email asked for.")
                 point("lock", "We keep your first name and an ID from Apple. Nothing else.")
                 point("trash", "You can delete the account in Settings whenever you like.")
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Pick your icon")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.textSoft)
+                AvatarPicker(selection: $app.avatarID, name: app.userName.trimmingCharacters(in: .whitespaces))
+                Text("It's how friends see you. You can change it in Settings.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.muted)
             }
 
             if let problem { PairNotice(text: problem) }

@@ -118,6 +118,22 @@ test("two friends draw a card each and get the same reading", { skip }, async ()
   assert.equal(calls.length, 1);
 });
 
+test("each person's chosen avatar travels with the reading", { skip }, async () => {
+  const ana = device(), ben = device();
+  const { body } = await start(ana, { avatar: "moon" });
+  assert.equal(body.inviter.avatar, "moon");
+  // The invitation shows who it is from, avatar included.
+  assert.equal((await call("GET", `/v1/pairs/${body.code}`, ben)).body.inviter.avatar, "moon");
+  await call("POST", `/v1/pairs/${body.code}/join`, ben, { userName: "Ben", avatar: "sun" });
+  const forAna = await finished(body.code, ana);
+  assert.equal(forAna.friend.avatar, "sun");
+  assert.equal(forAna.inviter.avatar, "moon");
+
+  // No avatar, or something that isn't an avatar id, means none.
+  assert.equal((await start(device())).body.inviter.avatar, null);
+  assert.equal((await start(device(), { avatar: "../../etc" })).body.inviter.avatar, null);
+});
+
 test("the friend never draws the inviter's card", { skip }, async () => {
   for (let i = 0; i < 40; i++) {
     const { body } = await start(device());

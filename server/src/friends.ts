@@ -112,9 +112,9 @@ export function friendRoutes(deps: FriendDeps) {
 
     const mine = (await db.query<{ day: string }>("SELECT day FROM daily_cards WHERE user_id = $1", [me.id])).rows[0]?.day ?? null;
     const friends = await db.query<{
-      id: string; display_name: string; psychic_id: string | null; created_at: Date; day: string | null; card_name: string | null;
+      id: string; display_name: string; psychic_id: string | null; avatar: string | null; created_at: Date; day: string | null; card_name: string | null;
     }>(
-      `SELECT u.id, u.display_name, u.psychic_id, f.created_at, d.day, d.card_name
+      `SELECT u.id, u.display_name, u.psychic_id, u.avatar, f.created_at, d.day, d.card_name
        FROM friendships f
        JOIN users u ON u.id = CASE WHEN f.user_a = $1 THEN f.user_b ELSE f.user_a END
        LEFT JOIN daily_cards d ON d.user_id = u.id
@@ -123,8 +123,8 @@ export function friendRoutes(deps: FriendDeps) {
       [me.id],
     );
     // Invitations to read together that a friend addressed to this account and nobody has joined yet.
-    const incoming = await db.query<{ code: string; inviter_name: string; theme: string; question: string; psychic_id: string }>(
-      `SELECT code, inviter_name, theme, question, psychic_id FROM pair_readings
+    const incoming = await db.query<{ code: string; inviter_name: string; inviter_avatar: string | null; theme: string; question: string; psychic_id: string }>(
+      `SELECT code, inviter_name, inviter_avatar, theme, question, psychic_id FROM pair_readings
        WHERE invited_user = $1 AND status = 'waiting' AND expires_at > now()
        ORDER BY created_at DESC`,
       [me.id],
@@ -141,6 +141,7 @@ export function friendRoutes(deps: FriendDeps) {
         return {
           id: f.id,
           name: nameOr(f.display_name),
+          avatar: f.avatar,
           psychicId: f.psychic_id,
           since: f.created_at.toISOString(),
           turnedToday: Boolean(mine && f.day === mine),
@@ -148,7 +149,7 @@ export function friendRoutes(deps: FriendDeps) {
         };
       }),
       incoming: incoming.rows.map((p) => ({
-        code: p.code, inviterName: p.inviter_name, theme: p.theme, question: p.question, psychicId: p.psychic_id,
+        code: p.code, inviterName: p.inviter_name, inviterAvatar: p.inviter_avatar, theme: p.theme, question: p.question, psychicId: p.psychic_id,
       })),
       blocked: blocked.rows.map((b) => ({ id: b.id, name: nameOr(b.display_name) })),
       turnedToday: mine,

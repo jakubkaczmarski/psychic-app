@@ -95,6 +95,13 @@ struct PairStartView: View {
                 PairField(label: "Your first name, so \(psychic.short) can tell you apart", prompt: "Your first name", text: $name)
                     .textContentType(.givenName)
 
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("How your friend sees you")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.textSoft)
+                    AvatarPicker(selection: $app.avatarID, name: trimmedName)
+                }
+
                 if let next = app.nextFreePairStart {
                     Text("Your next free reading for two opens \(next.formatted(.dateTime.weekday(.wide).day().month())). Fate+ has no limit.")
                         .font(.system(size: 14))
@@ -234,6 +241,13 @@ struct PairJoinView: View {
                         .cardSurface()
                     }
                     HStack(spacing: 12) {
+                        PersonAvatar(name: invite.inviter.name, avatar: invite.inviter.avatar, size: 44)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(invite.inviter.name).font(Theme.display(19)).foregroundStyle(Theme.textBright)
+                            Text("Invited you").font(.system(size: 14)).foregroundStyle(Theme.muted)
+                        }
+                    }
+                    HStack(spacing: 12) {
                         AvatarView(psychic: psychic, size: 44)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(psychic.name).font(Theme.display(19)).foregroundStyle(Theme.textBright)
@@ -242,6 +256,12 @@ struct PairJoinView: View {
                     }
                     PairField(label: "Your first name", prompt: "Your first name", text: $name)
                         .textContentType(.givenName)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("How \(invite.inviter.name) sees you")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.textSoft)
+                        AvatarPicker(selection: $app.avatarID, name: trimmedName)
+                    }
                     if let problem { PairNotice(text: problem) }
                     if reported {
                         Text("Thank you. We'll look at this invitation.")

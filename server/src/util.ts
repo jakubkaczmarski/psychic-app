@@ -71,3 +71,8 @@ export function requireDevice(req: http.IncomingMessage, res: http.ServerRespons
   }
   return deviceID;
 }
+
+/** The id of one of the app's built-in avatars, or null. The server doesn't know the set, only the shape of an id. */
+export function cleanAvatar(value: unknown): string | null {
+  return typeof value === "string" && /^[a-z0-9-]{1,24}$/.test(value) ? value : null;
+}

@@ -330,6 +330,17 @@ export function patterns(deck: DeckId, drawn: DrawnCard[]): string[] {
 // ---- The note sent to the psychic ----
 const label = (d: DrawnCard) => `${d.card.name}${d.card.numeral ? ` (${d.card.numeral})` : ""}${d.reversed ? ", reversed" : ""}`;
 
+/** One card for the psychic: its name, the traditional meaning, and anything of their own they attach to it. */
+function describe(d: DrawnCard, own: Map<string, CardMeaning>): string {
+  const mine = own.get(d.card.name.toLowerCase());
+  const traditional = d.reversed ? d.card.reversed || d.card.upright : d.card.upright;
+  const personal = d.reversed ? mine?.reversed : mine?.upright;
+  let line = `${label(d)}. Traditional meaning${d.reversed ? " reversed" : ""}: ${traditional}`;
+  if (personal) line += ` Your own reading of it: ${personal}`;
+  if (mine?.memory) line += ` A memory you have with this card: ${mine.memory}`;
+  return line;
+}
+
 /** Describes the cards turned so far and tells the psychic which one to read now. */
 export function spreadNote(s: Spread, turned: number, meanings: CardMeaning[] = []): string {
   const { name, positions } = SPREADS[s.spread];
@@ -338,15 +349,7 @@ export function spreadNote(s: Spread, turned: number, meanings: CardMeaning[] = 
   const total = positions.length;
   const shown = s.cards.slice(0, turned);
 
-  const lines = shown.map((d, i) => {
-    const mine = own.get(d.card.name.toLowerCase());
-    const traditional = d.reversed ? d.card.reversed || d.card.upright : d.card.upright;
-    const personal = d.reversed ? mine?.reversed : mine?.upright;
-    let line = `${i + 1}. ${positions[i]}: ${label(d)}. Traditional meaning${d.reversed ? " reversed" : ""}: ${traditional}`;
-    if (personal) line += ` Your own reading of it: ${personal}`;
-    if (mine?.memory) line += ` A memory you have with this card: ${mine.memory}`;
-    return line;
-  });
+  const lines = shown.map((d, i) => `${i + 1}. ${positions[i]}: ${describe(d, own)}`);
 
   const parts = [
     `[The app just ${turned === 1 ? `laid out a ${name} from your ${deckName}` : `turned card ${turned} of your ${name}`} for this question. The draw is real and random: read these cards, never invent others.`,
@@ -373,6 +376,25 @@ export function spreadNote(s: Spread, turned: number, meanings: CardMeaning[] = 
   }
   parts.push("Hard cards are never doom: stay kind and give them something they can do.]");
   return parts.join("\n");
+}
+
+/**
+ * The note for a reading for two: one card each, read as a pair. `first` and `second` are how the two people
+ * are referred to in the reader prompt, so their names stay out of this note.
+ */
+export function pairNote(deck: DeckId, first: DrawnCard, second: DrawnCard, meanings: CardMeaning[] = []): string {
+  const own = new Map(meanings.map((m) => [m.card.toLowerCase(), m]));
+  const seen = patterns(deck, [first, second]);
+  return [
+    `[The app drew one card for each of the two friends from your ${DECKS[deck].name}. The draw is real and random: read these cards, never invent others.`,
+    `The first friend's card: ${describe(first, own)}`,
+    `The second friend's card: ${describe(second, own)}`,
+    "Read each card for the person who drew it, calling them by their first name, then read the two cards together: what they say about the pair and what the two of them could do with it." +
+      (seen.length ? ` Things a reader would notice: ${seen.join("; ")}. Bring one in naturally if it fits.` : ""),
+    "Both of them will read this same text later, each on their own phone, so speak to both and don't ask anything back.",
+    "For this reading only you may write up to 6 short messages and about 130 words in total.",
+    "Hard cards are never doom: stay kind and give them something they can do.]",
+  ].join("\n");
 }
 
 /** What the app shows for a turned card. */

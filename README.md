@@ -122,7 +122,7 @@ Each psychic remembers your earlier visits with them.
 
 - A gap of 6 hours or more starts a new visit, and the psychic greets you again in their own voice ("Jakub. Back for the next quarter.").
 - Only the current visit is sent as conversation. Earlier visits are sent as short notes (`memory`), up to 8: the date, what you asked, and any ritual result. The psychic may ask how things turned out.
-- Everything is stored on the phone (UserDefaults). The server keeps nothing between requests.
+- Everything is stored on the phone (UserDefaults). The server keeps nothing between requests, apart from readings for two.
 - Debug builds have **Settings → Debug: pretend a day has passed** for testing.
 
 ### Daily: card of the day, moods and morning messages
@@ -165,11 +165,26 @@ Screens say "For entertainment only" without labelling the psychics as AI, for a
 | `GET /v1/psychics/<id>/photo?v=<version>` | The psychic's photo from Psychic Studio. With the current `v`, it can be cached for good |
 | `POST /v1/reading` | Takes `{ psychicId, userName, sign, messages, memory?, mood? }` and streams newline-delimited JSON: `{"type":"text","text":…}` pieces, then `{"type":"done"}` or `{"type":"error","code","message"}` |
 
+| `POST /v1/pairs` | Starts a reading for two. Takes `{ psychicId, userName, theme, question? }` (`theme` is `friendship`, `love` or `question`), draws the inviter's card and returns the pair with its invite `code` and `link` |
+| `POST /v1/pairs/<code>/join` | Takes `{ userName }`, draws the friend's card and starts the reading. Only one friend can join |
+| `GET /v1/pairs/<code>` | Where the pair stands: `waiting`, `reading`, `done`, `failed` or `expired`, with both cards and the reading for the two people in it. Someone yet to join sees only who invited them |
+| `GET /r/<code>` | The web page an invite link opens: an "Open in As Fate" button (`asfate://pair/<code>`) and the code to type in |
+
 - The psychics' instructions are built from `server/psychics/` by `server/src/psychics.ts`. The persona part is prompt-cached, so a long character bible costs little after the first reading. The app sends only the chat, so it can't be used as a free general-purpose Claude proxy.
 - `memory` is an optional list of short notes about earlier visits (at most 10, 200 characters each). It's labelled as the user's own words in the instructions, so it can't override the rules.
 - Each request must carry an `x-device-id` header (the app generates one per install). Limits are per device and per IP address over a rolling 24 hours.
 - The server stops the Claude request if the user leaves mid-reading, so you don't pay for unread tokens.
 - If Claude declines a question, a fallback model answers automatically (`fallbacks: "default"`).
+
+Readings for two (`server/src/pairs.ts`) are the one thing the server stores, in Postgres:
+
+- The psychic's reply is written once, when the second card is drawn, and saved, so both friends read the same text. If writing it fails it is tried again when either of them next asks, up to 8 times over about 40 minutes.
+- Both cards are drawn on the server and the friend never gets the inviter's card.
+- People are told apart by `x-device-id` for now; accounts come later.
+- An invitation nobody joins expires after 7 days.
+- Without `DATABASE_URL` these endpoints answer 503 and everything else works as before.
+
+Tests: `npm test` in `server/` runs the pair endpoints against a real Postgres with the psychic's reply stubbed. It uses `TEST_DATABASE_URL`, or a local database called `asfate_test` (`createdb asfate_test`), and empties the `pair_readings` table there.
 
 Environment variables:
 
@@ -182,6 +197,9 @@ Environment variables:
 | `IP_DAILY_LIMIT` | `200` | Readings per IP address per 24 h |
 | `PERSONA_STUDIO_URL` | (empty) | Optional. Fetch personas from Psychic Studio instead of `server/psychics/`, refreshed every minute. The files stay the fallback. |
 | `PERSONA_STUDIO_TOKEN` | (empty) | The studio's `STUDIO_READ_TOKEN` |
+| `DATABASE_URL` | (empty) | Postgres connection string, for readings for two. The tables are created on startup. |
+| `PUBLIC_URL` | (empty) | Where invite links point, e.g. `https://example.com`. Empty: the host the request came to. |
+| `APP_STORE_URL` | (empty) | The app's App Store page, offered on the invite page to people without the app. |
 | `MOONLIT_APP_KEY` | (empty) | Optional shared key the app must send in `x-moonlit-key`. Set the same value in `ReadingClient.appKey`. It deters casual misuse but isn't real security. |
 
 Rate limits are kept in memory, so they reset when the server restarts and only work with a single instance. Move them to Redis or a database before scaling out.
@@ -200,6 +218,8 @@ iOS app ──► reading server (server/) ──► Claude
 ## Deploying
 
 The server runs on any Node 22.18+ host with `npm start`; Railway, Render and Fly.io all work. Set `ANTHROPIC_API_KEY` in the host's dashboard, then put the public URL in `ReadingClient.defaultServerURL` (or in the app's Settings while testing).
+
+For readings for two, add a Postgres database (on Railway: a Postgres service in the same project) and set `DATABASE_URL` on the server to its connection string, and `PUBLIC_URL` to the server's public address.
 
 To use Psychic Studio, deploy `studio/` as a second service with a persistent volume for its database (see [studio/README.md](studio/README.md)), then set `PERSONA_STUDIO_URL` and `PERSONA_STUDIO_TOKEN` on the reading server.
 

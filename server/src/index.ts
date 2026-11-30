@@ -1,9 +1,12 @@
 import http from "node:http";
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  STAR_SIGNS, getPsychic, personaPrompt, personaStatus, psychicListing, psychicPhoto, readerPrompt, startPersonaSync,
+  STAR_SIGNS, getPsychic, pairPrompt, personaPrompt, personaStatus, psychicListing, psychicPhoto, readerPrompt, startPersonaSync,
 } from "./psychics.ts";
-import { type Spread, SPREADS, drawSpread, isSpread, openSpread, publicCard, spreadNote } from "./cards.ts";
+import { type Spread, SPREADS, drawSpread, isSpread, openSpread, pairNote, publicCard, spreadNote } from "./cards.ts";
+import { openStore } from "./db.ts";
+import { type PairInput, pairRoutes } from "./pairs.ts";
+import { allow, clientIP, readJSON, requireDevice, sendJSON } from "./util.ts";
 
 // ---- Config (environment variables) ----
 const PORT = Number(process.env.PORT ?? 8787);
@@ -12,42 +15,21 @@ const MODEL = process.env.MOONLIT_MODEL ?? "claude-opus-5-5";
 const DEVICE_DAILY_LIMIT = Number(process.env.DEVICE_DAILY_LIMIT ?? 40);
 // Readings each IP address may request per rolling 24 hours.
 const IP_DAILY_LIMIT = Number(process.env.IP_DAILY_LIMIT ?? 200);
-// Optional shared token the app sends in `x-moonlit-key`. It deters casual misuse
-// but is not real authentication: anyone can extract it from the app.
-const APP_KEY = process.env.MOONLIT_APP_KEY ?? "";
+
+// Postgres, for readings for two. Without it those are switched off and everything else works as before.
+const DATABASE_URL = process.env.DATABASE_URL ?? "";
+// Where invite links point, e.g. https://example.com. Empty: the host the request came to.
+const PUBLIC_URL = process.env.PUBLIC_URL ?? "";
+// The app's App Store page, offered on the invite page to people who don't have the app yet.
+const APP_STORE_URL = /^https:\/\//.test(process.env.APP_STORE_URL ?? "") ? process.env.APP_STORE_URL! : "";
 
 const MAX_TURNS = 40;
 const MAX_CHARS = 2000;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 if (!process.env.ANTHROPIC_API_KEY) {
   console.warn("ANTHROPIC_API_KEY is not set: readings will fail until it is.");
 }
 const client = new Anthropic();
-
-// ---- In-memory rate limiting (resets on restart; fine for a single instance) ----
-const hits = new Map<string, number[]>();
-
-function allow(key: string, limit: number): boolean {
-  const now = Date.now();
-  const recent = (hits.get(key) ?? []).filter((t) => now - t < DAY_MS);
-  if (recent.length >= limit) {
-    hits.set(key, recent);
-    return false;
-  }
-  recent.push(now);
-  hits.set(key, recent);
-  return true;
-}
-
-setInterval(() => {
-  const now = Date.now();
-  for (const [key, times] of hits) {
-    const recent = times.filter((t) => now - t < DAY_MS);
-    if (recent.length) hits.set(key, recent);
-    else hits.delete(key);
-  }
-}, 60 * 60 * 1000).unref();
 
 // ---- Request validation ----
 interface Turn {
@@ -128,39 +110,13 @@ function parseReading(body: unknown): ReadingRequest | string {
   return { psychicId: b.psychicId, userName, sign, messages, memory, mood, draw };
 }
 
-async function readJSON(req: http.IncomingMessage): Promise<unknown> {
-  let size = 0;
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    size += (chunk as Buffer).length;
-    if (size > 200_000) throw new Error("too_large");
-    chunks.push(chunk as Buffer);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-}
-
-function sendJSON(res: http.ServerResponse, status: number, body: object) {
-  res.writeHead(status, { "content-type": "application/json" });
-  res.end(JSON.stringify(body));
-}
-
-function clientIP(req: http.IncomingMessage): string {
-  const forwarded = req.headers["x-forwarded-for"];
-  const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(",")[0]?.trim();
-  return first || req.socket.remoteAddress || "unknown";
-}
-
 // ---- The reading endpoint: streams newline-delimited JSON events ----
 //   {"type":"text","text":"..."}  a piece of the reply
 //   {"type":"done"}               the reply finished
 //   {"type":"error","code":"...","message":"..."}
 async function handleReading(req: http.IncomingMessage, res: http.ServerResponse) {
-  if (APP_KEY && req.headers["x-moonlit-key"] !== APP_KEY) {
-    return sendJSON(res, 401, { code: "unauthorized", message: "Missing or wrong app key." });
-  }
-
-  const deviceID = String(req.headers["x-device-id"] ?? "").slice(0, 64);
-  if (!deviceID) return sendJSON(res, 400, { code: "bad_request", message: "Missing x-device-id header." });
+  const deviceID = requireDevice(req, res);
+  if (!deviceID) return;
 
   let parsed: ReadingRequest | string;
   try {
@@ -263,6 +219,38 @@ async function handleReading(req: http.IncomingMessage, res: http.ServerResponse
   res.end();
 }
 
+// ---- Readings for two ----
+// One reply for both friends, written once when the second card is drawn. Nobody is waiting on a stream,
+// so the whole text is collected and handed back to be stored.
+async function writePairReading(input: PairInput): Promise<string> {
+  const persona = getPsychic(input.psychicId);
+  if (!persona) throw new Error(`psychic ${input.psychicId} is no longer available`);
+  if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set");
+
+  const final = await client.beta.messages
+    .stream({
+      model: MODEL,
+      max_tokens: 2000,
+      system: [
+        { type: "text", text: personaPrompt(persona), cache_control: { type: "ephemeral" } },
+        { type: "text", text: pairPrompt(input.inviter.name, input.friend.name, input.theme, input.question) },
+      ],
+      messages: [{ role: "user", content: pairNote(input.deck, input.inviter.card, input.friend.card, persona.cardMeanings) }],
+      output_config: { effort: "low" },
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+    })
+    .finalMessage();
+  if (final.stop_reason === "refusal") throw new Error("the model declined");
+  return final.content.map((block) => (block.type === "text" ? block.text : "")).join("");
+}
+
+const store = DATABASE_URL ? openStore(DATABASE_URL) : null;
+const pairs = store
+  ? pairRoutes({ db: store.ready, generate: writePairReading, publicURL: PUBLIC_URL, appStoreURL: APP_STORE_URL })
+  : null;
+if (!store) console.warn("DATABASE_URL is not set: readings for two are switched off.");
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   try {
@@ -296,6 +284,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/v1/reading") {
       return await handleReading(req, res);
     }
+    if (url.pathname.startsWith("/v1/pairs") || url.pathname.startsWith("/r/")) {
+      if (!pairs) return sendJSON(res, 503, { code: "pairs_unavailable", message: "Readings for two aren't available right now." });
+      if (await pairs.handle(req, res, url)) return;
+    }
     sendJSON(res, 404, { code: "not_found", message: "Not found." });
   } catch (err) {
     console.error("Unhandled error:", err);
@@ -308,6 +300,12 @@ await startPersonaSync();
 if (!personaStatus().count) {
   console.error("No psychics available: add persona files or check PERSONA_STUDIO_URL and PERSONA_STUDIO_TOKEN.");
   process.exit(1);
+}
+
+if (store && pairs) {
+  // Create the tables now so a wrong DATABASE_URL shows up in the logs at startup, not on the first invite.
+  store.ready().then(pairs.prune, (err) => console.error("Database unavailable, readings for two will fail until it is back:", err.message));
+  setInterval(pairs.prune, 60 * 60 * 1000).unref();
 }
 
 server.listen(PORT, () => console.log(`Moonlit server listening on :${PORT} (model ${MODEL})`));

@@ -5,10 +5,12 @@ import {
 } from "./psychics.ts";
 import { type Spread, SPREADS, drawSpread, isSpread, openSpread, pairNote, publicCard, spreadNote } from "./cards.ts";
 import { accountRoutes } from "./accounts.ts";
+import { apns } from "./apns.ts";
 import { apple } from "./apple.ts";
 import { openStore } from "./db.ts";
 import { friendRoutes } from "./friends.ts";
 import { type PairInput, pairRoutes } from "./pairs.ts";
+import { pushRoutes } from "./push.ts";
 import { allow, clientIP, readJSON, requireDevice, sendJSON } from "./util.ts";
 
 // ---- Config (environment variables) ----
@@ -33,6 +35,9 @@ const APPLE_TEAM_ID = process.env.APPLE_TEAM_ID ?? "";
 const APPLE_KEY_ID = process.env.APPLE_KEY_ID ?? "";
 // The .p8 file's contents; "\n" is accepted in place of line breaks so it fits in one variable.
 const APPLE_PRIVATE_KEY = (process.env.APPLE_PRIVATE_KEY ?? "").replace(/\\n/g, "\n");
+// Optional: an APNs key, for push notifications. The team id is APPLE_TEAM_ID.
+const APNS_KEY_ID = process.env.APNS_KEY_ID ?? "";
+const APNS_PRIVATE_KEY = (process.env.APNS_PRIVATE_KEY ?? "").replace(/\\n/g, "\n");
 // Set to 1 once the app with sign-in is out: starting or joining a reading for two then needs an account.
 const PAIRS_REQUIRE_ACCOUNT = process.env.PAIRS_REQUIRE_ACCOUNT === "1";
 
@@ -259,12 +264,17 @@ async function writePairReading(input: PairInput): Promise<string> {
 }
 
 const store = DATABASE_URL ? openStore(DATABASE_URL) : null;
+const pushService = apns({ bundleId: APPLE_BUNDLE_ID, teamId: APPLE_TEAM_ID, keyId: APNS_KEY_ID, privateKey: APNS_PRIVATE_KEY });
+const push = store ? pushRoutes({ db: store.ready, apns: pushService }) : null;
 const pairs = store
   ? pairRoutes({
       db: store.ready, generate: writePairReading, publicURL: PUBLIC_URL, appStoreURL: APP_STORE_URL,
-      requireAccount: PAIRS_REQUIRE_ACCOUNT,
+      requireAccount: PAIRS_REQUIRE_ACCOUNT, notify: push?.notify,
     })
   : null;
+if (store && !pushService.configured) {
+  console.warn("APPLE_TEAM_ID, APNS_KEY_ID and APNS_PRIVATE_KEY are not all set: no push notifications will be sent.");
+}
 const signIn = apple({ bundleId: APPLE_BUNDLE_ID, teamId: APPLE_TEAM_ID, keyId: APPLE_KEY_ID, privateKey: APPLE_PRIVATE_KEY });
 const accounts = store ? accountRoutes({ db: store.ready, apple: signIn }) : null;
 const friends = store ? friendRoutes({ db: store.ready, publicURL: PUBLIC_URL, appStoreURL: APP_STORE_URL }) : null;
@@ -313,6 +323,10 @@ const server = http.createServer(async (req, res) => {
     if (/^\/(v1\/(friends|friend-invites|blocks|daily-card|pairs\/[^/]+\/(report|block))|f\/)/.test(url.pathname)) {
       if (!friends) return sendJSON(res, 503, { code: "friends_unavailable", message: "Friends aren't available right now." });
       if (await friends.handle(req, res, url)) return;
+    }
+    if (url.pathname === "/v1/push-token") {
+      if (!push) return sendJSON(res, 503, { code: "push_unavailable", message: "Notifications aren't available right now." });
+      if (await push.handle(req, res, url)) return;
     }
     if (url.pathname.startsWith("/v1/pairs") || url.pathname.startsWith("/r/")) {
       if (!pairs) return sendJSON(res, 503, { code: "pairs_unavailable", message: "Readings for two aren't available right now." });

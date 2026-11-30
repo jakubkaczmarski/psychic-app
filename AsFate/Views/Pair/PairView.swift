@@ -41,6 +41,8 @@ struct PairView: View {
     @State private var showReport = false
     @State private var confirmBlock = false
     @State private var notice: String?
+    /// iOS hasn't been asked about notifications yet: offer to, while waiting for the friend.
+    @State private var canAskToNotify = false
 
     /// From this width up (an unfolded iPhone Duo on its side) the cards sit on the left page and the reading on the right.
     private static let spreadWidth: CGFloat = 760
@@ -151,6 +153,7 @@ struct PairView: View {
             }
         }
         .task(id: pair.reading) { renderShareImage(pair, psychic) }
+        .task { canAskToNotify = await Push.undecided() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await app.refreshPair(id) } }
         }
@@ -221,6 +224,18 @@ struct PairView: View {
         switch pair.status {
         case .waiting:
             if let invited = pair.invited { waitingFor(invited) } else { invitation(pair) }
+            if canAskToNotify {
+                Button("Tell me when \(pair.invited ?? "my friend") has drawn") {
+                    Task {
+                        _ = await app.askToNotify()
+                        canAskToNotify = false
+                    }
+                }
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.gold)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .overlay(Theme.chip.stroke(Theme.gold, lineWidth: 1))
+            }
             if let mine = pair.me { meaning(mine, title: "Your card") }
         case .reading:
             HStack(spacing: 10) {

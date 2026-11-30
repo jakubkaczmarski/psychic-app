@@ -22,6 +22,17 @@ struct AsFateApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: .openDailyCard)) { _ in
                     app.askAboutDailyCard()
                 }
+                // Push notifications: the token from iOS, a tap on one, and one arriving while the app is open.
+                .onReceive(NotificationCenter.default.publisher(for: .pushTokenReceived)) { note in
+                    if let token = note.object as? String { app.pushTokenReceived(token) }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .openPairFromPush)) { note in
+                    if let code = note.object as? String { app.openPairFromPush(code: code) }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .pairPushArrived)) { _ in
+                    app.refreshOpenPairs()
+                    Task { try? await app.refreshFriends() }
+                }
         }
         .onChange(of: scenePhase) { _, phase in
             // Keep a week of morning messages queued up.
@@ -31,6 +42,7 @@ struct AsFateApp: App {
                 // A friend may have drawn their card while the app was closed.
                 app.refreshOpenPairs()
                 app.checkAppleCredential()
+                app.registerForPushIfAllowed()
                 // Friends' cards of the day and invitations change while the app is closed.
                 Task { try? await app.refreshFriends() }
                 Analytics.appBecameActive()

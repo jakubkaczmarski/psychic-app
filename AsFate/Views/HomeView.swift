@@ -88,6 +88,12 @@ struct HomeView: View {
             showSettings = false
             showMorningPrimer = false
         }
+        // The same for a tapped notification about a reading for two.
+        .onReceive(NotificationCenter.default.publisher(for: .openPairFromPush)) { _ in
+            showSettings = false
+            showMorningPrimer = false
+            showCosmos = false
+        }
         .fullScreenCover(isPresented: $showCosmos, onDismiss: {
             if let ask = pendingAsk {
                 pendingAsk = nil

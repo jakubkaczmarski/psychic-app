@@ -16,7 +16,7 @@ struct AsFateApp: App {
                 .environmentObject(store)
                 // Fate+ follows the App Store's verified subscriptions, checked at launch and on every change.
                 .task { [app] in store.start { app.setPlusEntitlement($0) } }
-                .preferredColorScheme(.light)
+                .preferredColorScheme(.dark)
                 .tint(Theme.gold)
                 // Tapping a morning message opens your psychic with today's card.
                 .onReceive(NotificationCenter.default.publisher(for: .openDailyCard)) { _ in
@@ -39,7 +39,7 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            Theme.bg.ignoresSafeArea()
+            NightSky().ignoresSafeArea()
             if app.onboarded {
                 NavigationStack(path: $app.path) {
                     HomeView()

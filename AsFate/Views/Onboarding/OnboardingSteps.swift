@@ -593,6 +593,6 @@ struct ShareCard: View {
         .background(
             LinearGradient(colors: [Theme.surfaceRaised, Theme.bg], startPoint: .top, endPoint: .bottom)
         )
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, .dark)
     }
 }

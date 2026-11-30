@@ -43,9 +43,9 @@ struct ReadingsView: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
         }
-        .background(Theme.bg)
+        .background(NightSky().ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Theme.bg, for: .navigationBar)
+        .toolbarBackground(Night.skyTop, for: .navigationBar)
     }
 }
 

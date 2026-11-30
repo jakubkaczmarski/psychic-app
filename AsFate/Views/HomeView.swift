@@ -18,42 +18,67 @@ struct HomeView: View {
         }
     }
 
-    /// From this width up (an unfolded iPhone Duo, or any phone turned wide enough) the screen
-    /// splits into two columns: today's card and the sky on the left, the psychics on the right.
-    private static let wideWidth: CGFloat = 620
+    // The screen is a collage on a night sky: gold and cream type straight on the sky, today's card
+    // on a midnight panel, and the smaller tiles as scraps of torn parchment.
+
+    /// From this width up (an unfolded iPhone Duo held upright) the psychics are shown as a row of
+    /// portrait cards instead of a list.
+    private static let galleryWidth: CGFloat = 620
+    /// From this width up (an unfolded iPhone Duo on its side) the screen is a spread: today's card
+    /// on the left page, the psychics and the sky on the right.
+    private static let spreadWidth: CGFloat = 760
 
     var body: some View {
         GeometryReader { geo in
-            let wide = geo.size.width >= Self.wideWidth
+            let gallery = geo.size.width >= Self.galleryWidth
+            let spread = geo.size.width >= Self.spreadWidth
             ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    header
-                    if wide {
-                        HStack(alignment: .top, spacing: 28) {
-                            VStack(alignment: .leading, spacing: 22) {
-                                hero
-                                tiles
+                VStack(alignment: .leading, spacing: spread ? 22 : 26) {
+                    header(night: true)
+                    if spread {
+                        HStack(alignment: .top, spacing: 30) {
+                            VStack(alignment: .leading, spacing: 20) {
+                                hero(size: 34, night: true)
+                                NightDailyCard()
                             }
-                            .frame(width: (geo.size.width - 40 - 28) * 0.46)
-                            psychics
+                            .frame(width: (geo.size.width - 40 - 30) * 0.4)
+                            VStack(alignment: .leading, spacing: 18) {
+                                psychicGallery
+                                CosmosTile { showCosmos = true }.paperScrap(seed: 11, tilt: -0.5)
+                                HStack(alignment: .top, spacing: 14) {
+                                    if !app.morningMessagesOn && !app.morningPromptDismissed {
+                                        morningPrompt.paperScrap(seed: 23, tilt: 0.7)
+                                    }
+                                    modeBanner.paperScrap(seed: 37, tilt: -0.6)
+                                }
+                            }
                         }
+                    } else if gallery {
+                        hero(size: 40, night: true)
+                        psychicGallery
+                        NightDailyCard()
+                        CosmosTile { showCosmos = true }.paperScrap(seed: 11, tilt: -0.4)
+                        if !app.morningMessagesOn && !app.morningPromptDismissed {
+                            morningPrompt.paperScrap(seed: 23, tilt: 0.5)
+                        }
+                        modeBanner.paperScrap(seed: 37, tilt: -0.4)
                     } else {
-                        hero
+                        hero(size: 40, night: true)
                         tiles
                         psychics
                     }
 
                     Text("For entertainment only.")
                         .font(.system(size: 12))
-                        .foregroundStyle(Theme.faint)
+                        .foregroundStyle(Night.cream.opacity(0.55))
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
             }
+            .background(NightSky().ignoresSafeArea())
         }
-        .background(Theme.bg)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showSettings) { SettingsView() }
         // A tapped morning message opens the chat, so close anything covering it.
@@ -76,50 +101,73 @@ struct HomeView: View {
         .task { await app.checkServer() }
     }
 
-    private var hero: some View {
+    private func hero(size: CGFloat, night: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let greetLine {
                 Text(greetLine)
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.gold)
+                    .foregroundStyle(night ? Night.gold : Theme.gold)
             }
             Text("Ask anything.\nThe cards are listening.")
-                .font(Theme.display(40, .medium))
-                .foregroundStyle(Theme.textBright)
+                .font(Theme.display(size, .medium))
+                .foregroundStyle(night ? Night.cream : Theme.textBright)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Pick a psychic for a playful reading on love, work, or whatever is on your mind tonight.")
                 .font(.system(size: 16))
-                .foregroundStyle(Theme.muted)
+                .foregroundStyle(night ? Night.cream.opacity(0.72) : Theme.muted)
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
-            Flourish().padding(.top, 6)
+            if night { MoonPhases().padding(.top, 8) } else { Flourish().padding(.top, 6) }
         }
     }
 
     /// Today's card, the sky, and the smaller prompts under them.
     private var tiles: some View {
         VStack(alignment: .leading, spacing: 22) {
-            DailyCardTile()
-            CosmosTile { showCosmos = true }
+            NightDailyCard(cardWidth: 92)
+            CosmosTile { showCosmos = true }.paperScrap(seed: 11, tilt: -0.5)
             if !app.morningMessagesOn && !app.morningPromptDismissed {
-                morningPrompt
+                morningPrompt.paperScrap(seed: 23, tilt: 0.6)
             }
-            modeBanner
+            modeBanner.paperScrap(seed: 37, tilt: -0.4)
+        }
+    }
+
+    /// The psychics side by side as portrait cards, for wide screens.
+    private var psychicGallery: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            psychicsHeading
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(Catalog.psychics) { p in
+                    NavigationLink(value: Route.profile(p.id)) {
+                        PsychicPortraitCard(psychic: p)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    /// Shown over the night sky, so in its colours.
+    private var psychicsHeading: some View {
+        HStack {
+            Text("PSYCHICS ONLINE")
+                .font(Theme.eyebrow)
+                .tracking(2.2)
+                .foregroundStyle(Night.gold)
+            Spacer()
+            HStack(spacing: 6) {
+                Circle().fill(Night.online).frame(width: 7, height: 7)
+                Text("\(Catalog.psychics.count) available")
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(Night.online)
         }
     }
 
     private var psychics: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                EyebrowText("Psychics online")
-                Spacer()
-                HStack(spacing: 6) {
-                    OnlineDot()
-                    Text("\(Catalog.psychics.count) available")
-                }
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.online)
-            }
+            psychicsHeading
             ForEach(Catalog.psychics) { p in
                 NavigationLink(value: Route.profile(p.id)) {
                     PsychicRow(psychic: p)
@@ -129,15 +177,17 @@ struct HomeView: View {
         }
     }
 
-    private var header: some View {
-        HStack {
-            Wordmark()
+    private func header(night: Bool) -> some View {
+        let ink = night ? Night.cream : Theme.text
+        let ring = night ? Night.gold.opacity(0.7) : Theme.borderStrong
+        return HStack {
+            Wordmark(color: night ? Night.gold : Theme.gold)
             Spacer()
             Button { app.path.append(.readings) } label: {
                 Image(systemName: "book.closed")
                     .font(.system(size: 18))
                     .frame(width: 44, height: 44)
-                    .overlay(Circle().stroke(Theme.borderStrong, lineWidth: 1))
+                    .overlay(Circle().stroke(ring, lineWidth: 1))
                     .overlay(alignment: .topTrailing) {
                         if !app.readings.isEmpty {
                             Text("\(app.readings.count)")
@@ -149,16 +199,16 @@ struct HomeView: View {
                         }
                     }
             }
-            .foregroundStyle(Theme.text)
+            .foregroundStyle(ink)
             .accessibilityLabel("Your readings")
 
             Button { showSettings = true } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 18))
                     .frame(width: 44, height: 44)
-                    .overlay(Circle().stroke(Theme.borderStrong, lineWidth: 1))
+                    .overlay(Circle().stroke(ring, lineWidth: 1))
             }
-            .foregroundStyle(Theme.text)
+            .foregroundStyle(ink)
             .accessibilityLabel("Settings")
         }
         .padding(.top, 8)
@@ -172,25 +222,24 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Get a morning message from \(p.short)")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.textBright)
+                        .foregroundStyle(Paper.text)
                     Text("Your card of the day, every morning at \(MorningMessages.hour):00")
                         .font(.system(size: 13))
-                        .foregroundStyle(Theme.muted)
+                        .foregroundStyle(Paper.muted)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "bell.badge").foregroundStyle(Theme.gold)
+                Image(systemName: "bell.badge").foregroundStyle(Paper.accent)
             }
             .padding(14)
-            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radius))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+            .background(Paper.surface)
         }
         .buttonStyle(.plain)
     }
 
     private var banner: (icon: String, color: Color, text: String) {
-        if !app.isLive { return ("wand.and.stars", Theme.gold, "Demo mode · connect a reading server in Settings") }
-        if app.serverOnline == false { return ("wifi.exclamationmark", Theme.gold, "Can't reach the reading server · tap to check") }
-        return ("sparkles", Theme.online, "Live readings are on")
+        if !app.isLive { return ("wand.and.stars", Paper.accent, "Demo mode · connect a reading server in Settings") }
+        if app.serverOnline == false { return ("wifi.exclamationmark", Paper.accent, "Can't reach the reading server · tap to check") }
+        return ("sparkles", Paper.green, "Live readings are on")
     }
 
     @ViewBuilder private var modeBanner: some View {
@@ -200,15 +249,65 @@ struct HomeView: View {
                     .foregroundStyle(banner.color)
                 Text(banner.text)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.textSoft)
+                    .foregroundStyle(Paper.text)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.system(size: 12)).foregroundStyle(Theme.faint)
+                Image(systemName: "chevron.right").font(.system(size: 12)).foregroundStyle(Paper.faint)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: Theme.radius))
+            .background(Paper.surface)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// A psychic as a tall portrait card, framed like the tarot cards: photo, name and speciality,
+/// with today's mood underneath.
+struct PsychicPortraitCard: View {
+    let psychic: Psychic
+    @ObservedObject private var photos = PsychicPhotos.shared
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+        let cream = Color(hex: 0xFBF1DC)
+        VStack(alignment: .leading, spacing: 7) {
+            Theme.surfaceRaised
+                .aspectRatio(TarotArt.aspect, contentMode: .fit)
+                .overlay {
+                    if let image = photos.image(for: psychic) {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    }
+                }
+                .overlay(LinearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .center, endPoint: .bottom))
+                .overlay(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(psychic.short)
+                            .font(Theme.display(17))
+                            .foregroundStyle(cream)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Text(psychic.specialty)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(cream.opacity(0.86))
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(8)
+                }
+                .clipShape(shape)
+                .overlay(shape.stroke(Night.gold.opacity(0.9), lineWidth: 1))
+                .overlay(shape.inset(by: 3.5).stroke(cream.opacity(0.4), lineWidth: 0.75))
+                .shadow(color: .black.opacity(0.45), radius: 6, y: 3)
+            Text(Daily.mood(for: psychic.id))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Night.cream.opacity(0.75))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(psychic.name), \(psychic.specialty). Mood today: \(Daily.mood(for: psychic.id))")
     }
 }
 
@@ -270,7 +369,7 @@ struct CosmosTile: View {
                         .scaleEffect(twinkle ? 1.12 : 0.95)
                     ForEach(0..<3) { i in
                         Circle()
-                            .stroke(Theme.lilac.opacity(0.25), lineWidth: 1)
+                            .stroke(Paper.border.opacity(0.45), lineWidth: 1)
                             .frame(width: CGFloat(30 + i * 16), height: CGFloat(30 + i * 16))
                     }
                     Circle().fill(Color(hex: 0x5FA8E8)).frame(width: 6, height: 6)
@@ -280,19 +379,24 @@ struct CosmosTile: View {
                 }
                 .frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: 3) {
-                    EyebrowText("Cosmic view")
+                    Text("COSMIC VIEW")
+                        .font(Theme.eyebrow)
+                        .tracking(2.2)
+                        .foregroundStyle(Paper.accent)
                     Text("See where the planets are")
                         .font(Theme.display(19))
-                        .foregroundStyle(Theme.textBright)
+                        .foregroundStyle(Paper.text)
                     Text(teaser)
                         .font(.system(size: 13))
-                        .foregroundStyle(Theme.muted)
+                        .foregroundStyle(Paper.muted)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").foregroundStyle(Theme.faint)
+                Image(systemName: "chevron.right").foregroundStyle(Paper.faint)
             }
             .padding(16)
-            .cardSurface(strong: true)
+            .background(Paper.surface)
+            // A ruled line inside the torn edge, like a printed border.
+            .overlay(Rectangle().inset(by: 7).stroke(Paper.border.opacity(0.55), lineWidth: 0.75))
         }
         .buttonStyle(.plain)
         .onAppear {

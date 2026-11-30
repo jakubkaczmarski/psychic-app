@@ -25,6 +25,8 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                // Rows in the app's navy instead of the system grey.
+                Group {
                 Section {
                     HStack(spacing: 10) {
                         Image(systemName: status.icon).foregroundStyle(status.color)
@@ -134,9 +136,11 @@ struct SettingsView: View {
                         Text("Planet textures: [Solar System Scope](https://www.solarsystemscope.com/textures/), based on NASA imagery, CC BY 4.0.")
                     }
                 }
+                }
+                .listRowBackground(Theme.surfaceRaised)
             }
             .scrollContentBackground(.hidden)
-            .background(Theme.bg)
+            .background(NightSky().ignoresSafeArea())
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -153,7 +157,7 @@ struct SettingsView: View {
                             name: app.userName.trimmingCharacters(in: .whitespaces), source: "settings") { showPaywall = false }
             }
         }
-        .preferredColorScheme(.light)
+        .preferredColorScheme(.dark)
     }
 
     private func restore() async {

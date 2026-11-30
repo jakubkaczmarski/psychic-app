@@ -88,7 +88,7 @@ struct OnboardingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
         }
-        .background(Theme.bg.ignoresSafeArea())
+        .background(NightSky().ignoresSafeArea())
         .onAppear { trackStep(step) }
         .onChange(of: step) { _, new in trackStep(new) }
         // Keep the answers on every later event, so conversion can be split by them.

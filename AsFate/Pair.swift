@@ -68,6 +68,8 @@ struct PairReading: Codable, Identifiable, Hashable {
     let inviter: PairPerson
     var friend: PairPerson?
     var reading: String?
+    /// The friend it was addressed to with "Read together"; nil when it was shared as a link.
+    var invited: String? = nil
     let createdAt: String
     let expiresAt: String
 
@@ -144,13 +146,15 @@ extension ReadingClient {
         let userName: String
         let theme: PairTheme
         let question: String
+        let friendId: String?
     }
     private struct JoinBody: Encodable { let userName: String }
     private struct Role: Decodable { let role: String }
 
     /// Starts a reading for two: the server draws this person's card and makes the invite code.
-    func startPair(psychicID: String, userName: String, theme: PairTheme, question: String) async throws -> PairReading {
-        let body = StartBody(psychicId: psychicID, userName: userName, theme: theme, question: question)
+    /// With `friendID`, it is addressed to that friend, who finds it in the app: no link is needed.
+    func startPair(psychicID: String, userName: String, theme: PairTheme, question: String, friendID: String? = nil) async throws -> PairReading {
+        let body = StartBody(psychicId: psychicID, userName: userName, theme: theme, question: question, friendId: friendID)
         return try JSONDecoder().decode(PairReading.self, from: try await jsonCall("POST", "v1/pairs", body: body))
     }
 

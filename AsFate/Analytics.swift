@@ -58,6 +58,10 @@ enum Analytics {
         // Accounts
         case signedIn = "Account.signedIn"
         case accountDeleted = "Account.deleted"
+        // Friends
+        case friendAdded = "Friends.added"
+        case personBlocked = "Friends.blocked"
+        case personReported = "Friends.reported"
         // Daily habits and retention
         case activeDay = "App.activeDay"
         case dailyCardRevealed = "Daily.cardRevealed"

@@ -11,6 +11,11 @@ enum Route: Hashable {
     case pairJoin(String)
     /// A reading for two this phone is part of, by id.
     case pair(String)
+    /// Start a reading for two with this friend (by id), without a link.
+    case pairWith(String)
+    case friends
+    /// Accept an "add me" link.
+    case friendInvite(String)
 }
 
 @MainActor
@@ -44,8 +49,11 @@ final class AppState: ObservableObject {
     /// Debug builds can read with a friend without signing in, since the simulator has no Apple Account.
     @Published var debugSkipSignIn = false
     #endif
+    /// Friends, invitations from them and blocked people, as of the last time the server was asked. Nil until then.
+    @Published private(set) var friends: FriendsList?
     /// An invite link opened before onboarding was finished; opened once it is.
     @Published var pendingPairCode: String?
+    @Published var pendingFriendCode: String?
     @Published var answeringFor: String?
     /// The psychic currently shown as typing.
     @Published var typingFor: String?
@@ -113,6 +121,14 @@ final class AppState: ObservableObject {
             // The Keychain outlives a deleted app; a token with no account beside it is from an earlier install.
             SessionStore.clear()
         }
+        #if DEBUG
+        // The simulator has no Apple Account, so a debug build can be launched already signed in with a
+        // session made by hand on a test server: -debugSessionToken <token> -debugAccountID <id> -debugAccountName <name>
+        if let token = defaults.string(forKey: "debugSessionToken"), let id = defaults.string(forKey: "debugAccountID") {
+            SessionStore.save(token)
+            account = Account(id: id, name: defaults.string(forKey: "debugAccountName") ?? "", appleUserID: "debug")
+        }
+        #endif
         serverURL = defaults.string(forKey: "serverURL") ?? ReadingClient.defaultServerURL
         if let saved = defaults.string(forKey: "deviceID") {
             deviceID = saved
@@ -245,6 +261,7 @@ final class AppState: ObservableObject {
         dailyStreakCount = dailyRevealDay == Daily.dayKey(daysFrom: Date(), -1) ? dailyStreakCount + 1 : 1
         dailyRevealDay = Daily.dayKey()
         Analytics.track(.dailyCardRevealed, ["streak": String(dailyStreakCount)])
+        Task { await shareDailyCard() }
     }
 
     /// Opens your psychic's chat and asks about today's card.
@@ -376,6 +393,7 @@ final class AppState: ObservableObject {
     private func forgetAccount() {
         SessionStore.clear()
         account = nil
+        friends = nil
     }
 
     /// Runs a server call; if the server says the session is over, signs out here so the next step asks again.
@@ -416,9 +434,11 @@ final class AppState: ObservableObject {
     }
 
     /// Starts a reading for two with your psychic: draws your card and makes the invite.
-    func startPair(name: String, theme: PairTheme, question: String) async throws -> PairReading {
+    func startPair(name: String, theme: PairTheme, question: String, friendID: String? = nil) async throws -> PairReading {
         let client = try pairClient()
-        let pair = try await withSession { try await client.startPair(psychicID: matchedPsychicID, userName: name, theme: theme, question: question) }
+        let pair = try await withSession {
+            try await client.startPair(psychicID: matchedPsychicID, userName: name, theme: theme, question: question, friendID: friendID)
+        }
         if !isPlus { defaults.set(Date().timeIntervalSince1970, forKey: "pairFreeStart") }
         keep(pair)
         Analytics.track(.pairStarted, ["theme": theme.rawValue, "psychic": pair.psychicId])
@@ -459,14 +479,103 @@ final class AppState: ObservableObject {
         pairReadings.removeAll { $0.id == id }
     }
 
-    /// Opens an invite link (`asfate://pair/<code>`). Before onboarding is done, it is kept for afterwards.
-    func openPairLink(_ url: URL) {
-        guard let code = PairLink.code(from: url) else { return }
-        guard onboarded else {
-            pendingPairCode = code
-            return
+    /// Opens an invite link: `asfate://pair/<code>` for a reading, `asfate://friend/<code>` to add a friend.
+    /// Before onboarding is done, it is kept for afterwards.
+    func openLink(_ url: URL) {
+        if let code = FriendLink.code(from: url) {
+            if onboarded { openFriendInvite(code: code) } else { pendingFriendCode = code }
+        } else if let code = PairLink.code(from: url) {
+            if onboarded { openPair(code: code) } else { pendingPairCode = code }
         }
-        openPair(code: code)
+    }
+
+    /// Opens whatever link arrived before onboarding was finished.
+    func openPendingLink() {
+        if let code = pendingPairCode { openPair(code: code) }
+        else if let code = pendingFriendCode { openFriendInvite(code: code) }
+    }
+
+    func openFriendInvite(code: String) {
+        pendingFriendCode = nil
+        let route = Route.friendInvite(code)
+        if path.last != route { path = [route] }
+    }
+
+    // MARK: Friends
+
+    /// Asks the server for friends, their cards of the day, invitations and blocked people. Needs an account.
+    func refreshFriends() async throws {
+        guard account != nil else { return }
+        let client = try pairClient()
+        // Send today's card first, so friends' cards for today come back in the same answer.
+        await shareDailyCard()
+        friends = try await withSession { try await client.friends() }
+    }
+
+    /// Tells the server which card of the day you turned, so friends who have turned theirs can see it.
+    func shareDailyCard() async {
+        guard account != nil, revealedToday, let client else { return }
+        try? await client.reportDailyCard(day: Daily.dayKey(), card: todaysCard.name)
+    }
+
+    /// Makes an "add me" link to send to someone.
+    func makeFriendLink() async throws -> URL {
+        let client = try pairClient()
+        let invite = try await withSession { try await client.makeFriendInvite() }
+        guard let url = URL(string: invite.link) else { throw ReadingClient.ServerError(message: "The link couldn't be made. Try again.") }
+        return url
+    }
+
+    /// The name of the person an "add me" link is from. Needs no account.
+    func friendInviteName(code: String) async throws -> String {
+        try await pairClient().friendInvite(code: code)
+    }
+
+    func acceptFriendInvite(code: String) async throws {
+        let client = try pairClient()
+        try await withSession { try await client.acceptFriendInvite(code: code) }
+        Analytics.track(.friendAdded, ["via": "link"])
+        try? await refreshFriends()
+    }
+
+    func removeFriend(_ friend: Friend) async throws {
+        let client = try pairClient()
+        try await withSession { try await client.removeFriend(friend.id) }
+        try? await refreshFriends()
+    }
+
+    func block(friendID: String) async throws {
+        let client = try pairClient()
+        try await withSession { try await client.block(friendID) }
+        Analytics.track(.personBlocked)
+        try? await refreshFriends()
+    }
+
+    func unblock(_ person: BlockedPerson) async throws {
+        let client = try pairClient()
+        try await withSession { try await client.unblock(person.id) }
+        try? await refreshFriends()
+    }
+
+    func report(friendID: String, reason: ReportReason) async throws {
+        let client = try pairClient()
+        try await withSession { try await client.report(friend: friendID, reason: reason) }
+        Analytics.track(.personReported, ["reason": reason.rawValue])
+    }
+
+    /// Reports the other person in a reading for two, or an invitation. Works without an account.
+    func report(pairCode: String, reason: ReportReason) async throws {
+        try await pairClient().report(pair: pairCode, reason: reason)
+        Analytics.track(.personReported, ["reason": reason.rawValue])
+    }
+
+    /// Blocks the other person in a reading for two and removes the reading from this phone.
+    func block(pair: PairReading) async throws {
+        let client = try pairClient()
+        try await withSession { try await client.block(pair: pair.code) }
+        Analytics.track(.personBlocked)
+        deletePair(pair.id)
+        try? await refreshFriends()
     }
 
     /// Shows the reading with this code if this phone is part of it, or the screen to join it.

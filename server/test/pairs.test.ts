@@ -1,6 +1,6 @@
 // Readings for two, end to end over HTTP against a real Postgres, with the psychic's reply stubbed.
 // Needs a database: TEST_DATABASE_URL, or a local one called asfate_test (createdb asfate_test).
-// The tests empty the pair_readings table, so never point this at a database you care about.
+// The tests empty every table, so never point this at a database you care about.
 
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -48,7 +48,7 @@ after(async () => {
 beforeEach(async () => {
   calls = [];
   failNext = 0;
-  await db?.query("TRUNCATE pair_readings");
+  await db?.query("TRUNCATE pair_readings, users CASCADE");
 });
 
 let devices = 0;

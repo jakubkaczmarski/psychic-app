@@ -135,6 +135,17 @@ Two friends each draw a card, at different times, and the psychic reads the pair
 - **After:** it is kept in the readings list on both phones and can be shared as an image.
 - Without Fate+, one reading for two can be started per week (checked on the phone, like the daily messages). Joining a friend's reading is always free.
 - It needs the live server with a database; in demo mode the start screen says so.
+- Starting or joining asks you to sign in first (see Accounts).
+
+### Accounts
+Sign in with Apple, and only for reading with a friend. Onboarding and solo readings never ask.
+
+- The sign-in sheet appears when you draw a card for a reading for two, and carries on with the draw once you're in. Settings has the same sheet under **Account**.
+- No name or email is requested from Apple; the first name typed in the app is used.
+- The session token is kept in the Keychain. If the server says the session has ended, or you stop using your Apple Account with the app, the app signs out and asks again next time.
+- **Settings → Account** has **Sign out** and **Delete account**. Deleting removes the account and its readings for two from the server and this phone; your own chats stay.
+- Debug builds have **Debug: carry on without signing in** on the sheet, because the simulator has no Apple Account.
+- The Sign in with Apple capability is in `AsFate.entitlements` and must be on for the app ID in the Apple developer account.
 
 ### Daily: card of the day, moods and morning messages
 Everything daily is worked out on the phone from the date (`AsFate/Daily.swift`), so it needs no server and stays the same all day.
@@ -179,6 +190,10 @@ Screens say "For entertainment only" without labelling the psychics as AI, for a
 | `POST /v1/pairs` | Starts a reading for two. Takes `{ psychicId, userName, theme, question? }` (`theme` is `friendship`, `love` or `question`), draws the inviter's card and returns the pair with its invite `code` and `link` |
 | `POST /v1/pairs/<code>/join` | Takes `{ userName }`, draws the friend's card and starts the reading. Only one friend can join |
 | `GET /v1/pairs/<code>` | Where the pair stands: `waiting`, `reading`, `done`, `failed` or `expired`, with both cards and the reading for the two people in it. Someone yet to join sees only who invited them |
+| `POST /v1/auth/apple` | Sign in with Apple. Takes `{ identityToken, nonce, authorizationCode?, name?, psychicId? }` and returns `{ token, user }`. The token goes in `Authorization: Bearer …` on later requests |
+| `GET /v1/me`, `PATCH /v1/me` | The signed-in account; change its name or psychic |
+| `POST /v1/auth/signout` | Ends this session |
+| `DELETE /v1/account` | Deletes the account, its sessions and linked phones, and every reading for two it took part in, then revokes the sign-in at Apple |
 | `GET /r/<code>` | The web page an invite link opens: an "Open in As Fate" button (`asfate://pair/<code>`) and the code to type in |
 
 - The psychics' instructions are built from `server/psychics/` by `server/src/psychics.ts`. The persona part is prompt-cached, so a long character bible costs little after the first reading. The app sends only the chat, so it can't be used as a free general-purpose Claude proxy.
@@ -191,11 +206,19 @@ Readings for two (`server/src/pairs.ts`) are the one thing the server stores, in
 
 - The psychic's reply is written once, when the second card is drawn, and saved, so both friends read the same text. If writing it fails it is tried again when either of them next asks, up to 8 times over about 40 minutes.
 - Both cards are drawn on the server and the friend never gets the inviter's card.
-- People are told apart by `x-device-id` for now; accounts come later.
+- People are told apart by account when signed in, and by `x-device-id` either way, so a reading follows its owner to another phone. With `PAIRS_REQUIRE_ACCOUNT=1`, starting or joining needs an account; looking at an invitation or a reading you are in never does.
 - An invitation nobody joins expires after 7 days.
 - Without `DATABASE_URL` these endpoints answer 503 and everything else works as before.
 
-Tests: `npm test` in `server/` runs the pair endpoints against a real Postgres with the psychic's reply stubbed. It uses `TEST_DATABASE_URL`, or a local database called `asfate_test` (`createdb asfate_test`), and empties the `pair_readings` table there.
+Accounts (`server/src/accounts.ts`, `server/src/apple.ts`) use Sign in with Apple only, so no passwords are stored:
+
+- The app sends Apple's identity token. The server checks its signature against Apple's published keys, and that it was issued for this app (`APPLE_BUNDLE_ID`), in the last 15 minutes, for the one-time value the app made for this attempt.
+- The server stores Apple's ID for the person, a first name and their psychic. No email is requested.
+- A session token is returned once; only its SHA-256 is stored.
+- Signing in links the phone's device ID to the account, and readings for two that phone took part in earlier join the account.
+- With a Sign in with Apple key configured (`APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`), the server keeps a refresh token so deleting the account also revokes the sign-in at Apple, which App Review expects. Without the key, deletion still removes all the data.
+
+Tests: `npm test` in `server/` runs the pair and account endpoints against a real Postgres, with the psychic's reply stubbed and Apple played by a key pair made in the test. It uses `TEST_DATABASE_URL`, or a local database called `asfate_test` (`createdb asfate_test`), and empties every table there.
 
 Environment variables:
 
@@ -208,7 +231,10 @@ Environment variables:
 | `IP_DAILY_LIMIT` | `200` | Readings per IP address per 24 h |
 | `PERSONA_STUDIO_URL` | (empty) | Optional. Fetch personas from Psychic Studio instead of `server/psychics/`, refreshed every minute. The files stay the fallback. |
 | `PERSONA_STUDIO_TOKEN` | (empty) | The studio's `STUDIO_READ_TOKEN` |
-| `DATABASE_URL` | (empty) | Postgres connection string, for readings for two. The tables are created on startup. |
+| `DATABASE_URL` | (empty) | Postgres connection string, for readings for two and accounts. The tables are created on startup. |
+| `APPLE_BUNDLE_ID` | `com.jakubkaczmarski.asfate` | The app's bundle id: identity tokens issued for any other app are refused. |
+| `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | (empty) | Optional, all three or none: the team id, and the id and contents of a Sign in with Apple key (`.p8`; `\n` may stand in for line breaks). Lets account deletion revoke the sign-in at Apple. |
+| `PAIRS_REQUIRE_ACCOUNT` | (off) | Set to `1` once the app with sign-in is released: starting or joining a reading for two then needs an account. |
 | `PUBLIC_URL` | (empty) | Where invite links point, e.g. `https://example.com`. Empty: the host the request came to. |
 | `APP_STORE_URL` | (empty) | The app's App Store page, offered on the invite page to people without the app. |
 | `MOONLIT_APP_KEY` | (empty) | Optional shared key the app must send in `x-moonlit-key`. Set the same value in `ReadingClient.appKey`. It deters casual misuse but isn't real security. |
@@ -252,6 +278,9 @@ To use Psychic Studio, deploy `studio/` as a second service with a persistent vo
 | `AsFate/ReadingClient.swift` | Calls the server and reads the streamed reply |
 | `AsFate/Pair.swift` | Readings for two: the model, invite links and codes, and the server calls |
 | `AsFate/Views/Pair/` | Start and join screens, the reading for two itself, its share image, home tile and list row |
+| `AsFate/Account.swift` | The account, the session token in the Keychain, and the sign-in and deletion calls |
+| `AsFate/Views/SignInSheet.swift` | The Sign in with Apple sheet |
+| `AsFate.entitlements` | The Sign in with Apple capability |
 | `AsFate-Info.plist` | The `asfate://` link scheme. Everything else in the Info.plist comes from the build settings |
 | `AsFate/PsychicPhotos.swift` | Psychic photos changed in Psychic Studio. When the app becomes active it asks `/v1/psychics` for photo versions and downloads only photos whose version changed, saving them on the phone (Application Support), so they aren't fetched every launch and work offline. Without one, the built-in photo is used |
 | `AsFate/Views/` | Welcome, Home, Profile, Chat, Readings and Settings screens |
@@ -262,6 +291,8 @@ To use Psychic Studio, deploy `studio/` as a second service with a persistent vo
 - Create the Fate+ products in App Store Connect and paste a TelemetryDeck App ID into `Analytics.appID`.
 - Add links to your Terms of Use (EULA) and Privacy Policy on the paywall and in the App Store description: Apple requires them for subscriptions.
 
+- Update the Privacy Policy and the App Store privacy answers for accounts: the server now stores a user ID from Apple and a first name (both linked to the person, used for app functionality, not for tracking), plus the cards and text of readings for two. No email is collected.
+- Turn on Sign in with Apple for the app ID, create a Sign in with Apple key and set `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` on the server, then set `PAIRS_REQUIRE_ACCOUNT=1`.
 - Deploy the server over HTTPS and point the app at it.
 - Add real user accounts or App Attest if you need stronger protection than per-device limits.
 - Replace the 200 px portraits with full-resolution exports, add an app icon, and set your own bundle identifier and team.

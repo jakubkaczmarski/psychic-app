@@ -39,7 +39,7 @@ struct HomeView: View {
                         HStack(alignment: .top, spacing: 30) {
                             VStack(alignment: .leading, spacing: 20) {
                                 hero(size: 34, night: true)
-                                NightDailyCard()
+                                NightDailyCard(cardWidth: 84, compact: true)
                             }
                             .frame(width: (geo.size.width - 40 - 30) * 0.4)
                             VStack(alignment: .leading, spacing: 18) {

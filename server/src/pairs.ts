@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import type pg from "pg";
 import { type DeckId, type DrawnCard, deal, findCard, isDeck, publicCard } from "./cards.ts";
+import { type User, optionalUser } from "./accounts.ts";
 import { invitePage } from "./invite.ts";
 import { type PairTheme, getPsychic } from "./psychics.ts";
 import { allow, clientIP, readJSON, requireDevice, sendJSON } from "./util.ts";
@@ -32,6 +33,8 @@ export interface PairDeps {
   publicURL?: string;
   /** Shown on the invite page for people who don't have the app. */
   appStoreURL?: string;
+  /** Starting or joining a reading for two needs a signed-in account. Reading one you are part of never does. */
+  requireAccount?: boolean;
   /** Seconds before the first retry of a failed reading (doubling after that). Tests set 0. */
   retryBaseSeconds?: number;
 }
@@ -69,9 +72,11 @@ interface Row {
   theme: PairTheme;
   question: string;
   inviter_device: string;
+  inviter_user: string | null;
   inviter_name: string;
   inviter_card: StoredCard;
   friend_device: string | null;
+  friend_user: string | null;
   friend_name: string | null;
   friend_card: StoredCard | null;
   status: "waiting" | "reading" | "done" | "failed";
@@ -148,6 +153,22 @@ export function pairRoutes(deps: PairDeps) {
     inviter: { name: row.inviter_name },
     expiresAt: row.expires_at.toISOString(),
   });
+
+  /** Which of the two the caller is: by account when signed in, and by phone either way. */
+  const roleOf = (row: Row, device: string, user: User | null): "inviter" | "friend" | null =>
+    row.inviter_device === device || (user !== null && row.inviter_user === user.id) ? "inviter"
+    : row.friend_device === device || (user !== null && row.friend_user === user.id) ? "friend"
+    : null;
+
+  /** Answers 401 and returns undefined when an account is needed and the caller has none. */
+  async function caller(db: pg.Pool, req: http.IncomingMessage, res: http.ServerResponse, needAccount: boolean): Promise<User | null | undefined> {
+    const user = await optionalUser(db, req, res);
+    if (user === null && needAccount && deps.requireAccount) {
+      sendJSON(res, 401, { code: "sign_in_required", message: "Sign in to read with a friend." });
+      return undefined;
+    }
+    return user;
+  }
 
   const find = async (db: pg.Pool, code: string): Promise<Row | undefined> =>
     (await db.query<Row>("SELECT * FROM pair_readings WHERE code = $1", [code])).rows[0];
@@ -226,14 +247,16 @@ export function pairRoutes(deps: PairDeps) {
     }
 
     const db = await deps.db();
+    const user = await caller(db, req, res, true);
+    if (user === undefined) return;
     const deck = persona.deck ?? "tarot";
     const card = stored(deal(deck, 1)[0]);
-    const values = [body.psychicId, deck, theme, question, device, name, JSON.stringify(card)];
+    const values = [body.psychicId, deck, theme, question, device, name, JSON.stringify(card), user?.id ?? null];
     // A new code can collide with an existing one; try again with another.
     for (let tries = 0; tries < 5; tries++) {
       const inserted = await db.query<Row>(
-        `INSERT INTO pair_readings (id, code, psychic_id, deck, theme, question, inviter_device, inviter_name, inviter_card, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + interval '${INVITE_DAYS} days')
+        `INSERT INTO pair_readings (id, code, psychic_id, deck, theme, question, inviter_device, inviter_name, inviter_card, inviter_user, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now() + interval '${INVITE_DAYS} days')
          ON CONFLICT (code) DO NOTHING RETURNING *`,
         [crypto.randomUUID(), newCode(), ...values],
       );
@@ -258,12 +281,19 @@ export function pairRoutes(deps: PairDeps) {
     const db = await deps.db();
     const row = await find(db, code);
     if (!row) return missing(req, res);
-    if (row.friend_device === device) return sendJSON(res, 200, full(await retryIfNeeded(db, row), "friend", req));
-    if (row.inviter_device === device) {
+    // Someone already in the reading gets it back without needing to sign in again.
+    const known = await optionalUser(db, req, res);
+    if (known === undefined) return;
+    const role = roleOf(row, device, known);
+    if (role === "friend") return sendJSON(res, 200, full(await retryIfNeeded(db, row), "friend", req));
+    if (role === "inviter") {
       return sendJSON(res, 409, { code: "own_invite", message: "This is your own invitation. Send it to a friend." });
     }
     if (expired(row)) return sendJSON(res, 410, { code: "expired", message: "This invitation has expired. Ask your friend for a new one." });
     if (row.status !== "waiting") return sendJSON(res, 409, { code: "taken", message: "Someone has already joined this reading." });
+
+    const user = await caller(db, req, res, true);
+    if (user === undefined) return;
 
     // The friend draws from what is left of the deck: never the card the inviter holds.
     const deck = deckOf(row);
@@ -271,11 +301,11 @@ export function pairRoutes(deps: PairDeps) {
     const claimed = (
       await db.query<Row>(
         `UPDATE pair_readings
-         SET friend_device = $2, friend_name = $3, friend_card = $4, status = 'reading',
+         SET friend_device = $2, friend_name = $3, friend_card = $4, friend_user = $5, status = 'reading',
              joined_at = now(), reading_started_at = now(), attempts = 1
          WHERE id = $1 AND status = 'waiting' AND friend_device IS NULL AND expires_at > now()
          RETURNING *`,
-        [row.id, device, name, JSON.stringify(stored(card))],
+        [row.id, device, name, JSON.stringify(stored(card)), user?.id ?? null],
       )
     ).rows[0];
     // Two people joined at the same moment and the other one got there first.
@@ -292,7 +322,9 @@ export function pairRoutes(deps: PairDeps) {
     const row = await find(db, code);
     if (!row) return missing(req, res);
 
-    const role = row.inviter_device === device ? "inviter" : row.friend_device === device ? "friend" : null;
+    const user = await optionalUser(db, req, res);
+    if (user === undefined) return;
+    const role = roleOf(row, device, user);
     if (role) {
       if (expired(row)) return sendJSON(res, 200, { ...full(row, role, req), status: "expired" });
       return sendJSON(res, 200, full(await retryIfNeeded(db, row), role, req));

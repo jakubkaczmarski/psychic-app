@@ -1,5 +1,5 @@
 // The server's database: Postgres, reached through DATABASE_URL.
-// Only readings for two live here so far. Solo readings still keep nothing on the server.
+// Readings for two and accounts live here. Solo readings still keep nothing on the server.
 
 import pg from "pg";
 
@@ -29,6 +29,38 @@ CREATE TABLE IF NOT EXISTS pair_readings (
 CREATE INDEX IF NOT EXISTS pair_readings_inviter ON pair_readings (inviter_device);
 CREATE INDEX IF NOT EXISTS pair_readings_friend ON pair_readings (friend_device);
 CREATE INDEX IF NOT EXISTS pair_readings_waiting ON pair_readings (expires_at) WHERE status = 'waiting';
+
+-- Accounts. Sign in with Apple only: apple_sub is Apple's stable id for the person with this app.
+CREATE TABLE IF NOT EXISTS users (
+  id                  uuid PRIMARY KEY,
+  apple_sub           text NOT NULL UNIQUE,
+  display_name        text NOT NULL DEFAULT '',
+  psychic_id          text,
+  -- Kept only so the sign-in can be revoked at Apple when the account is deleted.
+  apple_refresh_token text,
+  created_at          timestamptz NOT NULL DEFAULT now()
+);
+-- Only the SHA-256 of a session token is stored.
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash   text PRIMARY KEY,
+  user_id      uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  last_used_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
+-- The phones an account has signed in on, so what a phone did before signing in carries over.
+CREATE TABLE IF NOT EXISTS user_devices (
+  device_id text PRIMARY KEY,
+  user_id   uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  linked_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Who the two people are, once they have accounts. No foreign key: deleting an account deletes its
+-- readings for two explicitly (see accounts.ts).
+ALTER TABLE pair_readings ADD COLUMN IF NOT EXISTS inviter_user uuid;
+ALTER TABLE pair_readings ADD COLUMN IF NOT EXISTS friend_user uuid;
+CREATE INDEX IF NOT EXISTS pair_readings_inviter_user ON pair_readings (inviter_user);
+CREATE INDEX IF NOT EXISTS pair_readings_friend_user ON pair_readings (friend_user);
 `;
 
 export interface Store {

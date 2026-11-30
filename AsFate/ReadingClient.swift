@@ -38,11 +38,15 @@ struct ReadingClient {
 
     struct ServerError: LocalizedError {
         let message: String
+        /// The server's short name for the problem, e.g. "signed_out", when it gave one.
+        var code: String? = nil
         var errorDescription: String? { message }
     }
 
     let baseURL: URL
     let deviceID: String
+    /// Set when signed in: sent with every request, so the server knows whose account it is.
+    var sessionToken: String? = nil
 
     func health() async -> Bool {
         var request = URLRequest(url: baseURL.appendingPathComponent("health"))
@@ -63,6 +67,7 @@ struct ReadingClient {
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.setValue(deviceID, forHTTPHeaderField: "x-device-id")
         if !Self.appKey.isEmpty { request.setValue(Self.appKey, forHTTPHeaderField: "x-moonlit-key") }
+        if let sessionToken { request.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "authorization") }
         request.httpBody = try JSONEncoder().encode(Body(psychicId: psychicID, userName: userName, sign: sign, messages: turns, memory: memory, mood: mood, draw: draw))
 
         let bytes: URLSession.AsyncBytes
@@ -101,6 +106,36 @@ struct ReadingClient {
             }
         }
         if !finished { throw ServerError(message: "The reading was interrupted.") }
+    }
+
+    /// One request with a JSON answer: readings for two and accounts. Throws `ServerError` with the
+    /// server's own message when it says no.
+    func jsonCall<Body: Encodable>(_ method: String, _ path: String, body: Body?) async throws -> Data {
+        var request = URLRequest(url: baseURL.appendingPathComponent(path))
+        request.httpMethod = method
+        request.timeoutInterval = 20
+        request.setValue(deviceID, forHTTPHeaderField: "x-device-id")
+        if !Self.appKey.isEmpty { request.setValue(Self.appKey, forHTTPHeaderField: "x-moonlit-key") }
+        if let sessionToken { request.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "authorization") }
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "content-type")
+            request.httpBody = try JSONEncoder().encode(body)
+        }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw ServerError(message: "Can't reach the spirits right now. Check your connection and try again.")
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            throw ServerError(message: answer?["message"] as? String ?? "That didn't work (error \(status)). Try again in a moment.",
+                              code: answer?["code"] as? String)
+        }
+        return data
     }
 
     private static func message(fromJSON raw: String) -> String? {

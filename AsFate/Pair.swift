@@ -151,47 +151,21 @@ extension ReadingClient {
     /// Starts a reading for two: the server draws this person's card and makes the invite code.
     func startPair(psychicID: String, userName: String, theme: PairTheme, question: String) async throws -> PairReading {
         let body = StartBody(psychicId: psychicID, userName: userName, theme: theme, question: question)
-        return try JSONDecoder().decode(PairReading.self, from: try await pairCall("POST", "v1/pairs", body: body))
+        return try JSONDecoder().decode(PairReading.self, from: try await jsonCall("POST", "v1/pairs", body: body))
     }
 
     /// Joins as the friend: the server draws this person's card and the psychic starts writing.
     func joinPair(code: String, userName: String) async throws -> PairReading {
-        let data = try await pairCall("POST", "v1/pairs/\(code)/join", body: JoinBody(userName: userName))
+        let data = try await jsonCall("POST", "v1/pairs/\(code)/join", body: JoinBody(userName: userName))
         return try JSONDecoder().decode(PairReading.self, from: data)
     }
 
     /// Where a reading stands, or the invitation for someone yet to join.
     func pair(code: String) async throws -> PairLookup {
-        let data = try await pairCall("GET", "v1/pairs/\(code)", body: nil as JoinBody?)
+        let data = try await jsonCall("GET", "v1/pairs/\(code)", body: nil as JoinBody?)
         if try JSONDecoder().decode(Role.self, from: data).role == "guest" {
             return .invite(try JSONDecoder().decode(PairInvite.self, from: data))
         }
         return .mine(try JSONDecoder().decode(PairReading.self, from: data))
-    }
-
-    private func pairCall<Body: Encodable>(_ method: String, _ path: String, body: Body?) async throws -> Data {
-        var request = URLRequest(url: baseURL.appendingPathComponent(path))
-        request.httpMethod = method
-        request.timeoutInterval = 20
-        request.setValue(deviceID, forHTTPHeaderField: "x-device-id")
-        if !Self.appKey.isEmpty { request.setValue(Self.appKey, forHTTPHeaderField: "x-moonlit-key") }
-        if let body {
-            request.setValue("application/json", forHTTPHeaderField: "content-type")
-            request.httpBody = try JSONEncoder().encode(body)
-        }
-
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await URLSession.shared.data(for: request)
-        } catch {
-            throw ServerError(message: "Can't reach the spirits right now. Check your connection and try again.")
-        }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else {
-            let message = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["message"] as? String
-            throw ServerError(message: message ?? "That didn't work (error \(status)). Try again in a moment.")
-        }
-        return data
     }
 }

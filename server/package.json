@@ -6,7 +6,7 @@
     "start": "node --env-file-if-exists=.env src/index.ts",
     "dev": "node --env-file-if-exists=.env --watch-path=src --watch-path=psychics src/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test \"test/*.test.ts\""
+    "test": "node --test --test-concurrency=1 \"test/*.test.ts\""
   },
   "type": "module",
   "dependencies": {

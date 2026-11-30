@@ -58,6 +58,7 @@ struct PairStartView: View {
     @State private var working = false
     @State private var problem: String?
     @State private var showPaywall = false
+    @State private var showSignIn = false
 
     private var psychic: Psychic { app.matchedPsychic }
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -123,6 +124,7 @@ struct PairStartView: View {
             PaywallView(psychic: psychic, goal: app.onboardingGoal,
                         name: app.userName.trimmingCharacters(in: .whitespaces), source: "pair") { showPaywall = false }
         }
+        .sheet(isPresented: $showSignIn) { SignInSheet { draw() } }
         .onAppear { if name.isEmpty { name = app.userName } }
     }
 
@@ -160,6 +162,10 @@ struct PairStartView: View {
             showPaywall = true
             return
         }
+        guard app.canReadWithFriends else {
+            showSignIn = true
+            return
+        }
         problem = nil
         working = true
         Task {
@@ -168,6 +174,8 @@ struct PairStartView: View {
                 app.replaceTop(with: .pair(pair.id))
             } catch {
                 problem = error.localizedDescription
+                // The server ended the session: ask to sign in again, then carry on.
+                if !app.canReadWithFriends { showSignIn = true }
             }
             working = false
         }
@@ -184,6 +192,7 @@ struct PairJoinView: View {
     @State private var problem: String?
     /// The invitation itself can't be used (wrong code, expired, taken), as opposed to a failed attempt to join.
     @State private var closed = false
+    @State private var showSignIn = false
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -254,6 +263,7 @@ struct PairJoinView: View {
                 }
             }
         }
+        .sheet(isPresented: $showSignIn) { SignInSheet { join() } }
         .task { await load() }
     }
 
@@ -271,6 +281,10 @@ struct PairJoinView: View {
     }
 
     private func join() {
+        guard app.canReadWithFriends else {
+            showSignIn = true
+            return
+        }
         problem = nil
         working = true
         Task {
@@ -279,6 +293,7 @@ struct PairJoinView: View {
                 app.replaceTop(with: .pair(pair.id))
             } catch {
                 problem = error.localizedDescription
+                if !app.canReadWithFriends { showSignIn = true }
             }
             working = false
         }

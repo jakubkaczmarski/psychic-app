@@ -155,6 +155,9 @@ private struct GoldRays: Shape {
 struct NightDailyCard: View {
     @EnvironmentObject var app: AppState
     var cardWidth: CGFloat = 112
+    /// Tighter spacing and a smaller title, for the narrow left page of the unfolded Duo on its side,
+    /// where the turned card and its message have to fit beside the hero without scrolling.
+    var compact = false
 
     var body: some View {
         let p = app.matchedPsychic
@@ -162,7 +165,7 @@ struct NightDailyCard: View {
         let revealed = app.revealedToday
         let shape = RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
 
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: compact ? 14 : 22) {
             HStack {
                 Text("CARD OF THE DAY")
                     .font(Theme.eyebrow)
@@ -183,7 +186,7 @@ struct NightDailyCard: View {
             Button {
                 withAnimation(.spring(response: 0.55, dampingFraction: 0.8)) { app.revealDailyCard() }
             } label: {
-                HStack(alignment: .top, spacing: 30) {
+                HStack(alignment: .top, spacing: compact ? 18 : 30) {
                     TarotTile(card: card, revealed: revealed, compact: true)
                         .frame(width: cardWidth)
                         .background(
@@ -197,13 +200,13 @@ struct NightDailyCard: View {
                         .shadow(color: .black.opacity(0.5), radius: 8, y: 4)
                     VStack(alignment: .leading, spacing: 8) {
                         if revealed {
-                            Text(card.name).font(Theme.display(24)).foregroundStyle(Night.gold)
+                            Text(card.name).font(Theme.display(compact ? 20 : 24)).foregroundStyle(Night.gold)
                             Text(Daily.morningMessage(psychicID: p.id, name: firstName, card: card))
                                 .font(.system(size: 14))
                                 .foregroundStyle(Night.cream.opacity(0.85))
                                 .fixedSize(horizontal: false, vertical: true)
                         } else {
-                            Text("Tap to turn your card").font(Theme.display(24)).foregroundStyle(Night.cream)
+                            Text("Tap to turn your card").font(Theme.display(compact ? 20 : 24)).foregroundStyle(Night.cream)
                             Text("\(p.short) will read it for you.")
                                 .font(.system(size: 14))
                                 .foregroundStyle(Night.cream.opacity(0.7))

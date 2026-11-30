@@ -34,6 +34,8 @@ export interface PairDeps {
   publicURL?: string;
   /** Shown on the invite page for people who don't have the app. */
   appStoreURL?: string;
+  /** Sends a push notification to someone's phones. Optional; must not throw. */
+  notify?: (to: { user: string | null; device: string | null }, message: { title: string; body: string; data: Record<string, string> }) => Promise<unknown>;
   /** Starting or joining a reading for two needs a signed-in account. Reading one you are part of never does. */
   requireAccount?: boolean;
   /** Seconds before the first retry of a failed reading (doubling after that). Tests set 0. */
@@ -200,6 +202,15 @@ export function pairRoutes(deps: PairDeps) {
         "UPDATE pair_readings SET status = 'done', reading_text = $2, completed_at = now() WHERE id = $1 AND reading_text IS NULL",
         [row.id, text],
       );
+      // Tell the person who started it: they drew their card some time ago and aren't watching.
+      void deps.notify?.(
+        { user: row.inviter_user, device: row.inviter_device },
+        {
+          title: `${row.friend_name} drew their card`,
+          body: `Your reading for two is ready, ${row.inviter_name}.`,
+          data: { action: "pair", code: row.code },
+        },
+      );
       // Two people with accounts who finish a reading together become friends.
       if (row.inviter_user && row.friend_user) await befriend(db, row.inviter_user, row.friend_user).catch(() => false);
     } catch (err) {
@@ -279,7 +290,20 @@ export function pairRoutes(deps: PairDeps) {
          ON CONFLICT (code) DO NOTHING RETURNING *`,
         [crypto.randomUUID(), newCode(), ...values],
       );
-      if (inserted.rows[0]) return sendJSON(res, 201, full(inserted.rows[0], "inviter", req));
+      if (inserted.rows[0]) {
+        // "Read together": there is no link to send, so the friend hears about it from a notification.
+        if (invited) {
+          void deps.notify?.(
+            { user: invited.id, device: null },
+            {
+              title: `${name} drew a card and saved one for you`,
+              body: question || "Draw yours and the psychic reads the two together.",
+              data: { action: "pair", code: inserted.rows[0].code },
+            },
+          );
+        }
+        return sendJSON(res, 201, full(inserted.rows[0], "inviter", req));
+      }
     }
     throw new Error("Could not find a free invite code.");
   }

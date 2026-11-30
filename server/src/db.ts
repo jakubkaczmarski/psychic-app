@@ -107,6 +107,18 @@ CREATE TABLE IF NOT EXISTS daily_cards (
 ALTER TABLE pair_readings ADD COLUMN IF NOT EXISTS invited_user uuid;
 ALTER TABLE pair_readings ADD COLUMN IF NOT EXISTS invited_name text;
 CREATE INDEX IF NOT EXISTS pair_readings_invited ON pair_readings (invited_user) WHERE status = 'waiting';
+
+-- Where to send push notifications: one row per app install.
+CREATE TABLE IF NOT EXISTS push_tokens (
+  token       text PRIMARY KEY,
+  device_id   text NOT NULL,
+  user_id     uuid REFERENCES users (id) ON DELETE CASCADE,
+  -- "sandbox" for builds run from Xcode, "production" for TestFlight and the App Store.
+  environment text NOT NULL DEFAULT 'production',
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS push_tokens_device ON push_tokens (device_id);
+CREATE INDEX IF NOT EXISTS push_tokens_user ON push_tokens (user_id);
 `;
 
 export interface Store {

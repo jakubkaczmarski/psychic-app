@@ -79,14 +79,31 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
+        NotificationCenter.default.post(name: .pushTokenReceived, object: hex)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        // No token (no network, or a build without the push capability): the app still shows the same
+        // news when it is opened, so there is nothing to do.
+    }
+
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        // A reading for two changed while the app is open: update what's on screen as well as showing the banner.
+        if Push.pairCode(in: notification.request.content.userInfo) != nil {
+            await MainActor.run { NotificationCenter.default.post(name: .pairPushArrived, object: nil) }
+        }
+        return [.banner, .sound]
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        if response.notification.request.content.userInfo["action"] as? String == "daily" {
+        let userInfo = response.notification.request.content.userInfo
+        if userInfo["action"] as? String == "daily" {
             await MainActor.run { NotificationCenter.default.post(name: .openDailyCard, object: nil) }
+        } else if let code = Push.pairCode(in: userInfo) {
+            await MainActor.run { NotificationCenter.default.post(name: .openPairFromPush, object: code) }
         }
     }
 }

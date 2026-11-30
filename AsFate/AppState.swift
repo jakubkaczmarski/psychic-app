@@ -362,6 +362,7 @@ final class AppState: ObservableObject {
         SessionStore.save(signedIn.token)
         account = Account(id: signedIn.user.id, name: signedIn.user.name, appleUserID: credential.user)
         Analytics.track(.signedIn)
+        sendPushToken()
     }
 
     /// Signs out on this phone. Readings for two already saved here stay.
@@ -394,6 +395,7 @@ final class AppState: ObservableObject {
         SessionStore.clear()
         account = nil
         friends = nil
+        sendPushToken()
     }
 
     /// Runs a server call; if the server says the session is over, signs out here so the next step asks again.
@@ -499,6 +501,49 @@ final class AppState: ObservableObject {
         pendingFriendCode = nil
         let route = Route.friendInvite(code)
         if path.last != route { path = [route] }
+    }
+
+    // MARK: Push notifications
+
+    /// Asks iOS for permission to notify, then registers for pushes. Returns whether it was granted.
+    func askToNotify() async -> Bool {
+        let granted = await MorningMessages.requestPermission()
+        Analytics.track(.pushAnswered, ["granted": String(granted)])
+        if granted { UIApplication.shared.registerForRemoteNotifications() }
+        return granted
+    }
+
+    /// Registers for pushes if notifications are already allowed (for morning messages, say). Never prompts.
+    func registerForPushIfAllowed() {
+        Task {
+            if await MorningMessages.isAuthorized() { UIApplication.shared.registerForRemoteNotifications() }
+        }
+    }
+
+    /// iOS handed over this install's push token: keep it and tell the server.
+    func pushTokenReceived(_ token: String) {
+        defaults.set(token, forKey: "pushToken")
+        sendPushToken()
+    }
+
+    /// Tells the server where to reach this phone, and whose account is on it now. Run again whenever
+    /// the account changes, so a signed-out phone stops getting that account's notifications.
+    private func sendPushToken() {
+        guard let token = defaults.string(forKey: "pushToken"), let client else { return }
+        Task { try? await client.registerPush(token: token) }
+    }
+
+    /// A notification about a reading for two was tapped: show that reading, or the screen to join it.
+    func openPairFromPush(code: String) {
+        guard onboarded else {
+            pendingPairCode = code
+            return
+        }
+        Task {
+            // Fetch first, so a reading this phone is part of opens straight on the result.
+            if let known = pairReadings.first(where: { $0.code == code }) { await refreshPair(known.id) }
+            openPair(code: code)
+        }
     }
 
     // MARK: Friends

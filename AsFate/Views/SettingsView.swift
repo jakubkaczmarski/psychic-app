@@ -67,7 +67,7 @@ struct SettingsView: View {
                     TextField("First name", text: $app.userName)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Your avatar")
-                        AvatarPicker(selection: $app.avatarID, name: app.userName, size: 44)
+                        AvatarPicker(selection: $app.avatarID, name: app.userName, size: 42)
                     }
                     .padding(.vertical, 4)
                     Picker("Star sign", selection: Binding(get: { app.sign ?? "" }, set: { app.sign = $0.isEmpty ? nil : $0 })) {

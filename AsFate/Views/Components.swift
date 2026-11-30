@@ -146,21 +146,18 @@ struct PersonAvatar: View {
     }
 }
 
-/// A row of avatars to pick from: your initial first, then the built-in ones.
+/// All the avatars to pick from, in a grid: your initial first, then the built-in ones. Everything is
+/// visible at once, so nothing has to be discovered by scrolling.
 struct AvatarPicker: View {
     @Binding var selection: String?
     /// Whose initial the first option shows.
     let name: String
-    var size: CGFloat = 52
+    var size: CGFloat = 50
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
-                option(nil, label: "Your initial")
-                ForEach(AvatarChoice.all) { choice in option(choice.id, label: choice.name) }
-            }
-            .padding(.vertical, 4)
-            .padding(.horizontal, 2)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: size + 8, maximum: size + 24), spacing: 10)], spacing: 12) {
+            option(nil, label: "Your initial")
+            ForEach(AvatarChoice.all) { choice in option(choice.id, label: choice.name) }
         }
     }
 
@@ -168,9 +165,17 @@ struct AvatarPicker: View {
         let selected = selection == id
         return Button { selection = id } label: {
             PersonAvatar(name: name.isEmpty ? "?" : name, avatar: id, size: size)
-                .padding(4)
-                .overlay(Circle().stroke(Theme.gold, lineWidth: selected ? 2.5 : 0))
-                .opacity(selected ? 1 : 0.7)
+                .overlay(alignment: .bottomTrailing) {
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: size * 0.4))
+                            .foregroundStyle(Theme.onGold, Theme.gold)
+                            .background(Circle().fill(Night.panel).padding(1))
+                            .offset(x: 3, y: 3)
+                    }
+                }
+                .scaleEffect(selected ? 1.06 : 1)
+                .animation(.spring(response: 0.3, dampingFraction: 0.7), value: selected)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

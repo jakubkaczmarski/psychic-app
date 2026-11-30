@@ -24,6 +24,62 @@ iPhone app ──► Moonlit server (holds the key, limits use) ──► Claude
 
 If the server isn't running, the app shows a "Can't reach the reading server" banner. Clear the server address in Settings to use demo mode with pre-written replies.
 
+For readings for two, accounts and friends the local server also needs Postgres. With Postgres running on your Mac:
+
+```bash
+createdb asfate_dev
+```
+
+then start the server with `DATABASE_URL=postgres://localhost/asfate_dev` as well. Without it those features answer "not available" and everything else works.
+
+## Run it against the Railway server
+
+The app talks to the server at `https://moonlit-server-production.up.railway.app` unless told otherwise, so a fresh install is already pointed at it. That address is `ReadingClient.defaultServerURL`.
+
+**What is on Railway** (project `psychic-app`, environment `production`):
+
+| Service | What it is |
+| --- | --- |
+| `moonlit-server` | The server in `server/`. It is connected to this GitHub repo and redeploys on every push to `main`. Railway runs `npm start` and checks `/health`. |
+| `Postgres` | The database for readings for two, accounts, friends and push tokens. The server creates its tables on startup. |
+
+**Variables on `moonlit-server`** (Railway dashboard → the service → Variables). Changing one redeploys the server.
+
+| Variable | Set? | Needed for |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes: `${{Postgres.DATABASE_URL}}`, a reference that follows the database | Readings for two, accounts, friends, push |
+| `PUBLIC_URL` | Yes: the server's own address | Invite links |
+| `ANTHROPIC_API_KEY` | **No. Add it.** | Every reading. Without it solo readings answer "unavailable" and a reading for two waits on "is reading the signs…" |
+| `DRAW_SECRET` | **No. Add it** (`openssl rand -hex 32`) | Card spreads that survive a redeploy |
+| `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | No | Revoking Sign in with Apple when an account is deleted |
+| `APNS_KEY_ID`, `APNS_PRIVATE_KEY` | No | Push notifications |
+| `PAIRS_REQUIRE_ACCOUNT` | No | Set to `1` once a build with sign-in is released |
+
+**Check the server is up:**
+
+```bash
+curl https://moonlit-server-production.up.railway.app/health
+```
+
+It answers `{"ok":true,...}`. The server's log (Railway dashboard → the service → Deployments → the latest one) lists on startup anything that is switched off because a variable is missing.
+
+**Point the app at it:**
+
+1. Run the **AsFate** scheme from Xcode on a simulator or phone.
+2. Open **Settings** (the gear on the home screen). The first row shows the connection: "Connected · live readings are on", or "Can't reach this server".
+3. If the address isn't the Railway one, tap **Use online server**. **Use local server (this Mac)** switches to `http://localhost:8787`.
+4. Tap **Check connection** to test it again.
+
+**Try a reading for two on it:** tap **Read with a friend** on the home screen, draw a card, and send the invitation. In a debug build, the sign-in sheet has **Debug: carry on without signing in**, because the simulator has no Apple Account; a release build needs the Apple variables above. To play the friend without a second phone, open the invite link in a browser to see the code, or join from a terminal:
+
+```bash
+curl -X POST https://moonlit-server-production.up.railway.app/v1/pairs/<CODE>/join -H 'content-type: application/json' -H 'x-device-id: a-second-phone' -d '{"userName":"Ben"}'
+```
+
+The app's screen changes to both cards within a few seconds, and to the reading once `ANTHROPIC_API_KEY` is set.
+
+**Sign in with Apple and push** only work in a build signed with your team, on an app ID with both capabilities turned on, with the matching variables on the server. Neither can be exercised in the simulator.
+
 ## Features
 
 ### Onboarding
@@ -309,9 +365,9 @@ iOS app ──► reading server (server/) ──► Claude
 
 ## Deploying
 
-The server runs on any Node 22.18+ host with `npm start`; Railway, Render and Fly.io all work. Set `ANTHROPIC_API_KEY` in the host's dashboard, then put the public URL in `ReadingClient.defaultServerURL` (or in the app's Settings while testing).
+The server is deployed on Railway; see [Run it against the Railway server](#run-it-against-the-railway-server) for what is there and which variables are set.
 
-For readings for two, add a Postgres database (on Railway: a Postgres service in the same project) and set `DATABASE_URL` on the server to its connection string, and `PUBLIC_URL` to the server's public address.
+To set it up somewhere else: it runs on any Node 22.18+ host with `npm start` from `server/`. Set `ANTHROPIC_API_KEY`, add a Postgres database and set `DATABASE_URL` to its connection string and `PUBLIC_URL` to the server's public address, then put that address in `ReadingClient.defaultServerURL` (or in the app's Settings while testing). On Railway, the database is a Postgres service in the same project and `DATABASE_URL` is `${{Postgres.DATABASE_URL}}`.
 
 To use Psychic Studio, deploy `studio/` as a second service with a persistent volume for its database (see [studio/README.md](studio/README.md)), then set `PERSONA_STUDIO_URL` and `PERSONA_STUDIO_TOKEN` on the reading server.
 

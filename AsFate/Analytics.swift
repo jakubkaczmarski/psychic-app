@@ -64,6 +64,8 @@ enum Analytics {
         case personReported = "Friends.reported"
         /// Answered the system prompt for notifications about readings for two.
         case pushAnswered = "Push.permissionAnswered"
+        /// Two phones were held together and a reading started.
+        case nearbyTouched = "Nearby.touched"
         // Daily habits and retention
         case activeDay = "App.activeDay"
         case dailyCardRevealed = "Daily.cardRevealed"

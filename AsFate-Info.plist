@@ -4,6 +4,18 @@
 <dict>
 	<!-- Everything else in the Info.plist is generated from the build settings (INFOPLIST_KEY_*). -->
 	<!-- asfate://pair/<code> opens an invitation to a reading for two. -->
+	<!-- Holding two phones together (see Nearby.swift): finding each other, then measuring the distance. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>As Fate looks for friends who have the app open near you.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_asfate-pair._tcp</string>
+		<string>_asfate-pair._udp</string>
+	</array>
+	<key>NSNearbyInteractionUsageDescription</key>
+	<string>As Fate uses this to tell how close a friend's phone is.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>As Fate uses Bluetooth to notice a friend's phone next to yours.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

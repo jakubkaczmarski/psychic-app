@@ -36,6 +36,8 @@ struct AsFateApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             // Keep a week of morning messages queued up.
+            // The phones-held-together easter egg only runs while the app is on screen.
+            app.updateNearby(active: phase == .active)
             if phase == .active {
                 app.refreshMorningMessages()
                 app.syncPhotos()
@@ -79,7 +81,11 @@ struct RootView: View {
                     .transition(.opacity)
             }
         }
+        .overlay { NearbyConstellation() }
         .animation(.easeInOut(duration: 0.3), value: app.onboarded)
+        .onChange(of: app.account) { _, _ in app.updateNearby(active: true) }
+        .onChange(of: app.onboarded) { _, _ in app.updateNearby(active: true) }
+        .task { app.updateNearby(active: true) }
         // An invite to a reading for two (asfate://pair/<code>) or to be friends (asfate://friend/<code>).
         .onOpenURL { app.openLink($0) }
         // A link opened before onboarding was finished waits until the app is ready for it.

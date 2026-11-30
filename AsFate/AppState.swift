@@ -448,13 +448,14 @@ final class AppState: ObservableObject {
     }
 
     /// Starts a reading for two with your psychic: draws your card and makes the invite.
-    func startPair(name: String, theme: PairTheme, question: String, friendID: String? = nil) async throws -> PairReading {
+    /// `counted: false` leaves the weekly free reading untouched (the phones-held-together easter egg).
+    func startPair(name: String, theme: PairTheme, question: String, friendID: String? = nil, counted: Bool = true) async throws -> PairReading {
         let client = try pairClient()
         let pair = try await withSession {
             try await client.startPair(psychicID: matchedPsychicID, userName: name, theme: theme, question: question,
                                        friendID: friendID, avatar: avatarID)
         }
-        if !isPlus { defaults.set(Date().timeIntervalSince1970, forKey: "pairFreeStart") }
+        if !isPlus && counted { defaults.set(Date().timeIntervalSince1970, forKey: "pairFreeStart") }
         keep(pair)
         Analytics.track(.pairStarted, ["theme": theme.rawValue, "psychic": pair.psychicId])
         return pair
@@ -515,6 +516,43 @@ final class AppState: ObservableObject {
         pendingFriendCode = nil
         let route = Route.friendInvite(code)
         if path.last != route { path = [route] }
+    }
+
+    // MARK: Phones held together
+
+    private var nearbyName: String {
+        let name = (account?.name ?? "").isEmpty ? userName : (account?.name ?? "")
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "A friend" : trimmed
+    }
+
+    /// Two phones touched and this one starts the reading: draws your card and returns the code for
+    /// the other phone. It doesn't use up the weekly free reading.
+    func startNearbyPair(with friendName: String) async -> String? {
+        guard let pair = try? await startPair(name: nearbyName, theme: .friendship, question: "", counted: false) else { return nil }
+        Analytics.track(.nearbyTouched, ["role": "inviter"])
+        path = [.pair(pair.id)]
+        return pair.code
+    }
+
+    /// Two phones touched and the other one started the reading: draw your card and show it.
+    /// Returns what went wrong, if anything; there is nowhere to show it, so it is only logged in debug builds.
+    @discardableResult
+    func joinNearbyPair(code: String) async -> String? {
+        do {
+            let pair = try await joinPair(code: code, name: nearbyName)
+            Analytics.track(.nearbyTouched, ["role": "friend"])
+            path = [.pair(pair.id)]
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// Tells the nearby engine whether it may run: the app is set up and the person may read with friends.
+    func updateNearby(active: Bool) {
+        Nearby.shared.app = self
+        Nearby.shared.allowed = active && onboarded && canReadWithFriends && isLive
     }
 
     // MARK: Push notifications

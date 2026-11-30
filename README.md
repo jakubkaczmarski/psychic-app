@@ -149,6 +149,17 @@ Opened with **Friends** at the top of the "Read with a friend" screen. Needs an 
 - Blocked people are listed at the bottom with Unblock.
 - Turning your card of the day tells the server which card it was, only when you are signed in.
 
+### Phones held together (easter egg)
+With **Let As Fate notice friends nearby** switched on (Friends screen), two people who both have the app open can start a reading for two by bringing their phones together. Nothing else in the app mentions it.
+
+- The two apps find each other over Bluetooth or local Wi-Fi (MultipeerConnectivity) and swap a name and a Nearby Interaction token. This part works offline; starting the reading needs the server.
+- As the phones close in, the stars on both screens drift toward the edge facing the other phone, the gold ones brighten, and a heartbeat haptic speeds up. Distance and direction come from Nearby Interaction (ultra-wideband).
+- When they nearly touch (10 cm), a line of gold stars runs to that edge on both screens, one phone starts a reading about their friendship and hands the other its code, and both land on the reading. With accounts on both, they become friends when it finishes.
+- Phones without ultra-wideband fall back to Bluetooth signal strength, which only tells close from far: they get the moment without the build-up.
+- It doesn't use up the weekly free reading. After one, the two phones ignore each other for 10 minutes.
+- It runs only while the app is on screen, onboarding is done, the server is live and the person may read with friends.
+- **Testing:** the simulator simulates Nearby Interaction but reports two simulators as touching, so a reading starts as soon as they find each other. To watch the build-up, launch debug builds on two simulators with `-nearbyOn YES -debugNearbyRamp YES`, which replaces the distance with a seven-second approach. Debug builds log each step under the `nearby` category. The Bluetooth fallback, the haptics and real distances need two physical iPhones.
+
 ### Accounts
 Sign in with Apple, and only for reading with a friend. Onboarding and solo readings never ask.
 
@@ -316,11 +327,12 @@ To use Psychic Studio, deploy `studio/` as a second service with a persistent vo
 | `AsFate/Views/Pair/` | Start and join screens, the reading for two itself, its share image, home tile and list row |
 | `AsFate/Account.swift` | The account, the session token in the Keychain, and the sign-in and deletion calls |
 | `AsFate/Views/SignInSheet.swift` | The Sign in with Apple sheet |
+| `AsFate/Nearby.swift` | The phones-held-together easter egg: finding the other phone, measuring the distance, and the hand-over. The drifting stars and the constellation are in `Views/NightCollage.swift` |
 | `AsFate/Push.swift` | Push notifications from the server: registration and what a notification opens. `AppDelegate` in `MorningMessages.swift` receives them |
 | `AsFate/Friends.swift` | Friends, add-me links, block and report: the model and the server calls |
 | `AsFate/Views/Friends/` | The Friends screen and the screen an add-me link opens |
 | `AsFate.entitlements` | The Sign in with Apple and push notification capabilities |
-| `AsFate-Info.plist` | The `asfate://` link scheme. Everything else in the Info.plist comes from the build settings |
+| `AsFate-Info.plist` | The `asfate://` link scheme, and the permission texts and Bonjour service for noticing friends nearby. Everything else in the Info.plist comes from the build settings |
 | `AsFate/PsychicPhotos.swift` | Psychic photos changed in Psychic Studio. When the app becomes active it asks `/v1/psychics` for photo versions and downloads only photos whose version changed, saving them on the phone (Application Support), so they aren't fetched every launch and work offline. Without one, the built-in photo is used |
 | `AsFate/Views/` | Welcome, Home, Profile, Chat, Readings and Settings screens |
 | `AsFate/Resources/` | Psychic portraits, and planet textures in `Planets/` (CC BY 4.0, Solar System Scope) |
@@ -332,6 +344,7 @@ To use Psychic Studio, deploy `studio/` as a second service with a persistent vo
 
 - Update the Privacy Policy and the App Store privacy answers for accounts: the server now stores a user ID from Apple and a first name (both linked to the person, used for app functionality, not for tracking), the cards and text of readings for two, who is friends with whom, and the card of the day each signed-in person last turned. No email is collected.
 - Decide who reads the `reports` table and how they are told about a new report; today a report is only stored and logged.
+- Try the phones-held-together easter egg on two real iPhones, including one without ultra-wideband (an SE or 16e) for the Bluetooth fallback, and tune the touch distance and signal threshold in `Nearby.swift` if it fires too early or too late.
 - Turn on Push Notifications for the app ID, create an APNs key and set `APNS_KEY_ID` and `APNS_PRIVATE_KEY` on the server. Then send yourself a real notification from a signed build on a phone: that path can't be exercised in the simulator.
 - Turn on Sign in with Apple for the app ID, create a Sign in with Apple key and set `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` on the server, then set `PAIRS_REQUIRE_ACCOUNT=1`.
 - Deploy the server over HTTPS and point the app at it.

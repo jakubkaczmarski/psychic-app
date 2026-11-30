@@ -12,7 +12,10 @@ struct SignInSheet: View {
     @State private var problem: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        // The explanation and the icons scroll; the buttons stay put at the bottom, so nothing is
+        // squeezed or cut off on a small phone.
+        ScrollView {
+          VStack(alignment: .leading, spacing: 22) {
             OnboardingHeader(
                 eyebrow: "One quick step",
                 title: "Sign in to read with a friend",
@@ -33,11 +36,25 @@ struct SignInSheet: View {
                 Text("It's how friends see you: one of these, or your own photo. You can change it in Settings.")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if let problem { PairNotice(text: problem) }
-            Spacer(minLength: 0)
+          }
+          .padding(.horizontal, 24)
+          .padding(.top, 32)
+          .padding(.bottom, 12)
+          .frame(maxWidth: 560)
+          .frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .bottom) { buttons }
+        .background(NightSky().ignoresSafeArea())
+        .presentationDetents([.large])
+        .preferredColorScheme(.dark)
+    }
 
+    private var buttons: some View {
+        VStack(spacing: 6) {
             SignInWithAppleButton(.signIn) { request in
                 // No name or email is requested: the first name typed in the app is the one used.
                 request.requestedScopes = []
@@ -68,13 +85,11 @@ struct SignInSheet: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
         .padding(.horizontal, 24)
-        .padding(.top, 32)
-        .padding(.bottom, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
-        .background(NightSky().ignoresSafeArea())
-        .presentationDetents([.large])
-        .preferredColorScheme(.dark)
+        .background(Night.skyBottom)
     }
 
     private func point(_ symbol: String, _ text: String) -> some View {

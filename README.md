@@ -49,7 +49,7 @@ The app talks to the server at `https://moonlit-server-production.up.railway.app
 | --- | --- | --- |
 | `DATABASE_URL` | Yes: `${{Postgres.DATABASE_URL}}`, a reference that follows the database | Readings for two, accounts, friends, push |
 | `PUBLIC_URL` | Yes: the server's own address | Invite links |
-| `ANTHROPIC_API_KEY` | **No. Add it.** | Every reading. Without it solo readings answer "unavailable" and a reading for two waits on "is reading the signs…" |
+| `ANTHROPIC_API_KEY` | Yes | Every reading. Without it solo readings answer "unavailable" and a reading for two waits on "is reading the signs…" |
 | `DRAW_SECRET` | **No. Add it** (`openssl rand -hex 32`) | Card spreads that survive a redeploy |
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | No | Revoking Sign in with Apple when an account is deleted |
 | `APNS_KEY_ID`, `APNS_PRIVATE_KEY` | No | Push notifications |
@@ -76,7 +76,7 @@ It answers `{"ok":true,...}`. The server's log (Railway dashboard → the servic
 curl -X POST https://moonlit-server-production.up.railway.app/v1/pairs/<CODE>/join -H 'content-type: application/json' -H 'x-device-id: a-second-phone' -d '{"userName":"Ben"}'
 ```
 
-The app's screen changes to both cards within a few seconds, and to the reading once `ANTHROPIC_API_KEY` is set.
+The app's screen changes to both cards within a few seconds, and to the reading a few seconds after that.
 
 **Sign in with Apple and push** only work in a build signed with your team, on an app ID with both capabilities turned on, with the matching variables on the server. Neither can be exercised in the simulator.
 

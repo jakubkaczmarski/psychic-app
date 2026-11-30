@@ -14,7 +14,7 @@ import { type User, optionalUser } from "./accounts.ts";
 import { areFriends, befriend, isBlocked } from "./friends.ts";
 import { invitePage } from "./invite.ts";
 import { type PairTheme, getPsychic } from "./psychics.ts";
-import { allow, clientIP, readJSON, requireDevice, sendJSON } from "./util.ts";
+import { allow, cleanAvatar, clientIP, readJSON, requireDevice, sendJSON } from "./util.ts";
 
 /** What the psychic needs to write the reading. */
 export interface PairInput {
@@ -77,10 +77,12 @@ interface Row {
   inviter_device: string;
   inviter_user: string | null;
   inviter_name: string;
+  inviter_avatar: string | null;
   inviter_card: StoredCard;
   friend_device: string | null;
   friend_user: string | null;
   friend_name: string | null;
+  friend_avatar: string | null;
   friend_card: StoredCard | null;
   /** Set when the reading was started with "Read together": the only account that may join. */
   invited_user: string | null;
@@ -138,9 +140,9 @@ export function pairRoutes(deps: PairDeps) {
       deck,
       theme: row.theme,
       question: row.question,
-      inviter: { name: row.inviter_name, card: publicCard(drawn(deck, row.inviter_card), row.inviter_name) },
+      inviter: { name: row.inviter_name, avatar: row.inviter_avatar, card: publicCard(drawn(deck, row.inviter_card), row.inviter_name) },
       friend: row.friend_card
-        ? { name: row.friend_name ?? "", card: publicCard(drawn(deck, row.friend_card), row.friend_name ?? "") }
+        ? { name: row.friend_name ?? "", avatar: row.friend_avatar, card: publicCard(drawn(deck, row.friend_card), row.friend_name ?? "") }
         : null,
       // Who it is waiting for, when it was addressed to a friend rather than shared as a link.
       invited: row.invited_name,
@@ -158,7 +160,7 @@ export function pairRoutes(deps: PairDeps) {
     psychicId: row.psychic_id,
     theme: row.theme,
     question: row.question,
-    inviter: { name: row.inviter_name },
+    inviter: { name: row.inviter_name, avatar: row.inviter_avatar },
     expiresAt: row.expires_at.toISOString(),
   });
 
@@ -281,12 +283,12 @@ export function pairRoutes(deps: PairDeps) {
     }
     const deck = persona.deck ?? "tarot";
     const card = stored(deal(deck, 1)[0]);
-    const values = [body.psychicId, deck, theme, question, device, name, JSON.stringify(card), user?.id ?? null, invited?.id ?? null, invited?.name ?? null];
+    const values = [body.psychicId, deck, theme, question, device, name, JSON.stringify(card), user?.id ?? null, invited?.id ?? null, invited?.name ?? null, cleanAvatar(body.avatar)];
     // A new code can collide with an existing one; try again with another.
     for (let tries = 0; tries < 5; tries++) {
       const inserted = await db.query<Row>(
-        `INSERT INTO pair_readings (id, code, psychic_id, deck, theme, question, inviter_device, inviter_name, inviter_card, inviter_user, invited_user, invited_name, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now() + interval '${INVITE_DAYS} days')
+        `INSERT INTO pair_readings (id, code, psychic_id, deck, theme, question, inviter_device, inviter_name, inviter_card, inviter_user, invited_user, invited_name, inviter_avatar, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now() + interval '${INVITE_DAYS} days')
          ON CONFLICT (code) DO NOTHING RETURNING *`,
         [crypto.randomUUID(), newCode(), ...values],
       );
@@ -313,9 +315,13 @@ export function pairRoutes(deps: PairDeps) {
     if (!device) return;
 
     let name = "";
+    let avatar: string | null = null;
     try {
       const parsed = await readJSON(req);
-      if (parsed && typeof parsed === "object") name = cleanName((parsed as Record<string, unknown>).userName);
+      if (parsed && typeof parsed === "object") {
+        name = cleanName((parsed as Record<string, unknown>).userName);
+        avatar = cleanAvatar((parsed as Record<string, unknown>).avatar);
+      }
     } catch {
       return sendJSON(res, 400, { code: "bad_request", message: "Body must be valid JSON under 200 KB." });
     }
@@ -350,11 +356,11 @@ export function pairRoutes(deps: PairDeps) {
     const claimed = (
       await db.query<Row>(
         `UPDATE pair_readings
-         SET friend_device = $2, friend_name = $3, friend_card = $4, friend_user = $5, status = 'reading',
+         SET friend_device = $2, friend_name = $3, friend_card = $4, friend_user = $5, friend_avatar = $6, status = 'reading',
              joined_at = now(), reading_started_at = now(), attempts = 1
          WHERE id = $1 AND status = 'waiting' AND friend_device IS NULL AND expires_at > now()
          RETURNING *`,
-        [row.id, device, name, JSON.stringify(stored(card)), user?.id ?? null],
+        [row.id, device, name, JSON.stringify(stored(card)), user?.id ?? null, avatar],
       )
     ).rows[0];
     // Two people joined at the same moment and the other one got there first.

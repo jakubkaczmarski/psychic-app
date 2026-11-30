@@ -123,6 +123,7 @@ struct FriendsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Button("Draw my card") { app.path.append(.pairJoin(invitation.code)) }
                         .buttonStyle(GoldButtonStyle())
+                    PersonAvatar(name: invitation.inviterName, avatar: invitation.inviterAvatar, size: 40)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -160,7 +161,10 @@ struct FriendsView: View {
                     TarotBack().frame(width: 46, height: 46 / TarotArt.aspect).opacity(0.75)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(friend.name).font(Theme.display(21)).foregroundStyle(Theme.textBright)
+                    HStack(spacing: 8) {
+                        PersonAvatar(name: friend.name, avatar: friend.avatar, size: 28)
+                        Text(friend.name).font(Theme.display(21)).foregroundStyle(Theme.textBright)
+                    }
                     if let card = friend.card {
                         Text("Today: \(card.name)").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.gold)
                         Text(card.meaning)

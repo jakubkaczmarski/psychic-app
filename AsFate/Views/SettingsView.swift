@@ -65,6 +65,11 @@ struct SettingsView: View {
 
                 Section("You") {
                     TextField("First name", text: $app.userName)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Your avatar")
+                        AvatarPicker(selection: $app.avatarID, name: app.userName, size: 44)
+                    }
+                    .padding(.vertical, 4)
                     Picker("Star sign", selection: Binding(get: { app.sign ?? "" }, set: { app.sign = $0.isEmpty ? nil : $0 })) {
                         Text("Not set").tag("")
                         ForEach(Catalog.signs) { Text($0.name).tag($0.name) }

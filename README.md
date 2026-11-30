@@ -134,6 +134,7 @@ Two friends each draw a card, at different times, and the psychic reads the pair
 - **Reading:** written once by the server and the same for both. The inviter's screen updates while it's open, and the app checks again whenever it comes to the front.
 - **Notifications:** the waiting screen offers "Tell me when my friend has drawn". With notifications allowed, the inviter gets a push when the reading is ready, and a friend gets one when you start "Read together" with them. Tapping it opens that reading or invitation. The permission prompt is never shown at launch.
 - **After:** it is kept in the readings list on both phones and can be shared as an image.
+- Each person is shown with an avatar, the same wherever they appear (the reading, the share image, the invitation, the friends list). There are twelve to pick from (sun, moon, stars, eye, flame, leaf, cat, bird, crown, heart, lightning, water): on the sign-in sheet when creating an account, on the start and join screens, and under **Settings → You**. Signing in to an account that already has one brings it back. Without a pick it is their initial on a disc whose colour comes from their name. The set lives in `AvatarChoice` (`AsFate/Views/Components.swift`); the server stores only the chosen id, with the reading and on the account.
 - Without Fate+, one reading for two can be started per week (checked on the phone, like the daily messages). Joining a friend's reading is always free.
 - It needs the live server with a database; in demo mode the start screen says so.
 - Starting or joining asks you to sign in first (see Accounts).
@@ -198,11 +199,11 @@ Screens say "For entertainment only" without labelling the psychics as AI, for a
 | `GET /v1/psychics/<id>/photo?v=<version>` | The psychic's photo from Psychic Studio. With the current `v`, it can be cached for good |
 | `POST /v1/reading` | Takes `{ psychicId, userName, sign, messages, memory?, mood? }` and streams newline-delimited JSON: `{"type":"text","text":…}` pieces, then `{"type":"done"}` or `{"type":"error","code","message"}` |
 
-| `POST /v1/pairs` | Starts a reading for two. Takes `{ psychicId, userName, theme, question? }` (`theme` is `friendship`, `love` or `question`), draws the inviter's card and returns the pair with its invite `code` and `link` |
-| `POST /v1/pairs/<code>/join` | Takes `{ userName }`, draws the friend's card and starts the reading. Only one friend can join |
+| `POST /v1/pairs` | Starts a reading for two. Takes `{ psychicId, userName, theme, question?, avatar?, friendId? }` (`theme` is `friendship`, `love` or `question`), draws the inviter's card and returns the pair with its invite `code` and `link` |
+| `POST /v1/pairs/<code>/join` | Takes `{ userName, avatar? }`, draws the friend's card and starts the reading. Only one friend can join |
 | `GET /v1/pairs/<code>` | Where the pair stands: `waiting`, `reading`, `done`, `failed` or `expired`, with both cards and the reading for the two people in it. Someone yet to join sees only who invited them |
 | `POST /v1/auth/apple` | Sign in with Apple. Takes `{ identityToken, nonce, authorizationCode?, name?, psychicId? }` and returns `{ token, user }`. The token goes in `Authorization: Bearer …` on later requests |
-| `GET /v1/me`, `PATCH /v1/me` | The signed-in account; change its name or psychic |
+| `GET /v1/me`, `PATCH /v1/me` | The signed-in account; change its name, psychic or avatar |
 | `POST /v1/auth/signout` | Ends this session |
 | `DELETE /v1/account` | Deletes the account, its sessions and linked phones, and every reading for two it took part in, then revokes the sign-in at Apple |
 | `GET /v1/friends` | Friends with their cards of the day, invitations to read together, and blocked people |

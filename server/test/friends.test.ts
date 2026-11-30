@@ -169,7 +169,7 @@ test("Read together invites one friend, and only that friend can join", { skip }
   const { code } = started.body;
 
   // Ben finds it waiting; Cleo, holding the code, can neither see nor join it.
-  assert.deepEqual((await list(ben)).incoming, [{ code, inviterName: "Ana", theme: "love", question: "", psychicId: "selene" }]);
+  assert.deepEqual((await list(ben)).incoming, [{ code, inviterName: "Ana", inviterAvatar: null, theme: "love", question: "", psychicId: "selene" }]);
   assert.deepEqual((await list(cleo)).incoming, []);
   assert.equal((await call("GET", `/v1/pairs/${code}`, cleo)).status, 409);
   assert.equal((await call("POST", `/v1/pairs/${code}/join`, cleo, { userName: "Cleo" })).status, 409);

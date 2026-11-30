@@ -119,6 +119,12 @@ CREATE TABLE IF NOT EXISTS push_tokens (
 );
 CREATE INDEX IF NOT EXISTS push_tokens_device ON push_tokens (device_id);
 CREATE INDEX IF NOT EXISTS push_tokens_user ON push_tokens (user_id);
+
+-- The avatar each person picked in the app (the id of one of its built-in avatars), so the other
+-- person in a reading and their friends see the same one.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar text;
+ALTER TABLE pair_readings ADD COLUMN IF NOT EXISTS inviter_avatar text;
+ALTER TABLE pair_readings ADD COLUMN IF NOT EXISTS friend_avatar text;
 `;
 
 export interface Store {

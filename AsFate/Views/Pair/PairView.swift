@@ -154,6 +154,7 @@ struct PairView: View {
         }
         .task(id: pair.reading) { renderShareImage(pair, psychic) }
         .task { canAskToNotify = await Push.undecided() }
+        .task { await app.refreshPair(id, evenIfDone: true) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await app.refreshPair(id) } }
         }
@@ -189,8 +190,8 @@ struct PairView: View {
 
     private func cards(_ pair: PairReading, cardWidth: CGFloat) -> some View {
         HStack(alignment: .top, spacing: 16) {
-            person(pair.inviter, label: pair.isInviter ? "You" : pair.inviter.name, pair: pair, width: cardWidth)
-            person(pair.friend, label: pair.isInviter ? (pair.friend?.name ?? pair.invited ?? "Your friend") : "You", pair: pair, width: cardWidth)
+            person(pair.inviter, name: pair.inviter.name, avatar: pair.inviter.avatar, label: pair.isInviter ? "You" : pair.inviter.name, pair: pair, width: cardWidth)
+            person(pair.friend, name: pair.friend?.name ?? pair.invited, avatar: pair.friend?.avatar, label: pair.isInviter ? (pair.friend?.name ?? pair.invited ?? "Your friend") : "You", pair: pair, width: cardWidth)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 20)
@@ -200,11 +201,22 @@ struct PairView: View {
         .overlay(Rectangle().inset(by: 4).stroke(Night.gold.opacity(0.3), lineWidth: 0.8))
     }
 
-    private func person(_ person: PairPerson?, label: String, pair: PairReading, width: CGFloat) -> some View {
+    /// One of the two: their avatar and name over the card they drew. `name` is nil until someone has joined.
+    private func person(_ person: PairPerson?, name: String?, avatar: String?, label: String, pair: PairReading, width: CGFloat) -> some View {
         VStack(spacing: 10) {
+            if let name {
+                PersonAvatar(name: name, avatar: avatar, size: 46)
+            } else {
+                Circle()
+                    .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .foregroundStyle(Night.gold.opacity(0.5))
+                    .frame(width: 46, height: 46)
+                    .overlay(Image(systemName: "questionmark").font(.system(size: 16)).foregroundStyle(Night.gold.opacity(0.6)))
+                    .accessibilityHidden(true)
+            }
+            EyebrowText(label)
             PairCardView(card: person?.card, playing: pair.isPlaying, faceUp: turned)
                 .frame(width: width, height: width / TarotArt.aspect)
-            EyebrowText(label)
             Text(person?.card.name ?? (pair.status == .expired ? "Never drawn" : "Not drawn yet"))
                 .font(Theme.display(18))
                 .foregroundStyle(person == nil ? Night.cream.opacity(0.55) : Night.gold)
@@ -379,9 +391,10 @@ struct PairShareCard: View {
             HStack(alignment: .top, spacing: 18) {
                 ForEach([pair.inviter, pair.friend].compactMap { $0 }, id: \.self) { person in
                     VStack(spacing: 8) {
+                        PersonAvatar(name: person.name, avatar: person.avatar, size: 40)
+                        Text(person.name.uppercased()).font(Theme.eyebrow).tracking(1.2).foregroundStyle(Theme.gold).lineLimit(1)
                         PairCardView(card: person.card, playing: pair.isPlaying)
                             .frame(width: 116, height: 116 / TarotArt.aspect)
-                        Text(person.name.uppercased()).font(Theme.eyebrow).tracking(1.2).foregroundStyle(Theme.gold).lineLimit(1)
                         Text(person.card.name + (person.card.reversed ? ", reversed" : ""))
                             .font(Theme.display(15)).foregroundStyle(Theme.textSoft)
                             .multilineTextAlignment(.center)

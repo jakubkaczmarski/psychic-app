@@ -71,17 +71,32 @@ extension ReadingClient {
         let authorizationCode: String?
         let name: String
         let psychicId: String
+        let avatar: String?
     }
     private struct Nothing: Encodable {}
+    /// Sends `"avatar": null` when there is none, which clears it on the server.
+    private struct AvatarBody: Encodable {
+        let avatar: String?
+        enum CodingKeys: String, CodingKey { case avatar }
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(avatar, forKey: .avatar)
+        }
+    }
     struct SignedIn: Decodable {
-        struct User: Decodable { let id: String; let name: String }
+        struct User: Decodable { let id: String; let name: String; var avatar: String? = nil }
         let token: String
         let user: User
     }
 
-    func signIn(identityToken: String, nonce: String, authorizationCode: String?, name: String, psychicID: String) async throws -> SignedIn {
-        let body = SignInBody(identityToken: identityToken, nonce: nonce, authorizationCode: authorizationCode, name: name, psychicId: psychicID)
+    func signIn(identityToken: String, nonce: String, authorizationCode: String?, name: String, psychicID: String, avatar: String?) async throws -> SignedIn {
+        let body = SignInBody(identityToken: identityToken, nonce: nonce, authorizationCode: authorizationCode, name: name, psychicId: psychicID, avatar: avatar)
         return try JSONDecoder().decode(SignedIn.self, from: try await jsonCall("POST", "v1/auth/apple", body: body))
+    }
+
+    /// Saves the avatar on the account, so friends see it.
+    func saveAvatar(_ avatar: String?) async throws {
+        _ = try await jsonCall("PATCH", "v1/me", body: AvatarBody(avatar: avatar))
     }
 
     func signOut() async throws {

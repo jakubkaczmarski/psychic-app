@@ -5,6 +5,8 @@ import Foundation
 struct Friend: Decodable, Identifiable, Hashable {
     let id: String
     let name: String
+    /// The avatar they picked, if any.
+    var avatar: String? = nil
     let psychicId: String?
     /// They have turned today's card (only known once you have turned yours).
     let turnedToday: Bool
@@ -16,6 +18,7 @@ struct Friend: Decodable, Identifiable, Hashable {
 struct IncomingPair: Decodable, Identifiable, Hashable {
     let code: String
     let inviterName: String
+    var inviterAvatar: String? = nil
     let theme: PairTheme
     let question: String
     let psychicId: String

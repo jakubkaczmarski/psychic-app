@@ -77,3 +77,104 @@ struct Pill: View {
             .overlay(Theme.chip.stroke(Theme.border, lineWidth: 1))
     }
 }
+
+/// The avatars people can pick from. Each is a symbol on a coloured disc; the id is what is saved and
+/// sent to the server, so the other person in a reading sees the same one.
+struct AvatarChoice: Identifiable, Hashable {
+    let id: String
+    /// What VoiceOver calls it.
+    let name: String
+    /// SF Symbol name.
+    let symbol: String
+    let tintHex: UInt32
+
+    static let all: [AvatarChoice] = [
+        .init(id: "sun", name: "Sun", symbol: "sun.max.fill", tintHex: 0x9A6A24),
+        .init(id: "moon", name: "Moon", symbol: "moon.stars.fill", tintHex: 0x2F5F7C),
+        .init(id: "star", name: "Stars", symbol: "sparkles", tintHex: 0x6A58B4),
+        .init(id: "eye", name: "Eye", symbol: "eye.fill", tintHex: 0x7A4E8C),
+        .init(id: "flame", name: "Flame", symbol: "flame.fill", tintHex: 0x9A3B4A),
+        .init(id: "leaf", name: "Leaf", symbol: "leaf.fill", tintHex: 0x4A7A5E),
+        .init(id: "cat", name: "Cat", symbol: "cat.fill", tintHex: 0x3D3F6E),
+        .init(id: "bird", name: "Bird", symbol: "bird.fill", tintHex: 0x3F6F6A),
+        .init(id: "crown", name: "Crown", symbol: "crown.fill", tintHex: 0x8A5A2B),
+        .init(id: "heart", name: "Heart", symbol: "heart.fill", tintHex: 0xA0465A),
+        .init(id: "bolt", name: "Lightning", symbol: "bolt.fill", tintHex: 0x4B5FA8),
+        .init(id: "drop", name: "Water", symbol: "drop.fill", tintHex: 0x2D6A8A),
+    ]
+
+    static func find(_ id: String?) -> AvatarChoice? { all.first { $0.id == id } }
+}
+
+/// A person's avatar: the one they picked, or else their initial on a disc whose colour comes from
+/// their name. Either way it looks the same wherever they appear.
+struct PersonAvatar: View {
+    let name: String
+    /// The id of the avatar they picked (see `AvatarChoice`). Nil or unknown: their initial.
+    var avatar: String? = nil
+    var size: CGFloat = 44
+
+    private static let tints: [UInt32] = [0x6A58B4, 0x8C6634, 0x4A7A5E, 0x2F5F7C, 0x9A3B4A, 0x7A4E8C, 0x3F6F6A]
+
+    private var choice: AvatarChoice? { AvatarChoice.find(avatar) }
+    private var initial: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() } ?? "?"
+    }
+    private var tint: Color {
+        if let choice { return Color(hex: choice.tintHex) }
+        let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return Color(hex: Self.tints[Int(Daily.stableHash(key) % UInt64(Self.tints.count))])
+    }
+
+    var body: some View {
+        Group {
+            if let choice {
+                Image(systemName: choice.symbol).font(.system(size: size * 0.44))
+            } else {
+                Text(initial).font(Theme.display(size * 0.46, .medium))
+            }
+        }
+        .foregroundStyle(Night.cream)
+        .frame(width: size, height: size)
+        .background(
+            LinearGradient(colors: [tint, tint.opacity(0.55)], startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: Circle()
+        )
+        .overlay(Circle().stroke(Night.gold.opacity(0.85), lineWidth: max(1, size * 0.035)))
+        .overlay(Circle().inset(by: size * 0.07).stroke(Night.gold.opacity(0.3), lineWidth: 0.75))
+        .accessibilityHidden(true)
+    }
+}
+
+/// A row of avatars to pick from: your initial first, then the built-in ones.
+struct AvatarPicker: View {
+    @Binding var selection: String?
+    /// Whose initial the first option shows.
+    let name: String
+    var size: CGFloat = 52
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                option(nil, label: "Your initial")
+                ForEach(AvatarChoice.all) { choice in option(choice.id, label: choice.name) }
+            }
+            .padding(.vertical, 4)
+            .padding(.horizontal, 2)
+        }
+    }
+
+    private func option(_ id: String?, label: String) -> some View {
+        let selected = selection == id
+        return Button { selection = id } label: {
+            PersonAvatar(name: name.isEmpty ? "?" : name, avatar: id, size: size)
+                .padding(4)
+                .overlay(Circle().stroke(Theme.gold, lineWidth: selected ? 2.5 : 0))
+                .opacity(selected ? 1 : 0.7)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .sensoryFeedback(.selection, trigger: selected)
+    }
+}

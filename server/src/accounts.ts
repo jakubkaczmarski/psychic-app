@@ -15,12 +15,14 @@ import type pg from "pg";
 import type { Apple } from "./apple.ts";
 import { befriendFromReadings } from "./friends.ts";
 import { getPsychic } from "./psychics.ts";
-import { allow, clientIP, readJSON, requireDevice, sendJSON } from "./util.ts";
+import { allow, cleanAvatar, clientIP, readJSON, requireDevice, sendJSON } from "./util.ts";
 
 export interface User {
   id: string;
   name: string;
   psychicId: string | null;
+  /** The id of the avatar they picked in the app, if any. */
+  avatar: string | null;
 }
 
 export interface AccountDeps {
@@ -51,14 +53,14 @@ function bearer(req: http.IncomingMessage): string | null {
 export async function sessionUser(db: pg.Pool, req: http.IncomingMessage): Promise<User | null | "invalid"> {
   const token = bearer(req);
   if (!token) return req.headers.authorization ? "invalid" : null;
-  const found = await db.query<{ id: string; display_name: string; psychic_id: string | null }>(
+  const found = await db.query<{ id: string; display_name: string; psychic_id: string | null; avatar: string | null }>(
     `UPDATE sessions SET last_used_at = now() FROM users
      WHERE sessions.token_hash = $1 AND users.id = sessions.user_id
-     RETURNING users.id, users.display_name, users.psychic_id`,
+     RETURNING users.id, users.display_name, users.psychic_id, users.avatar`,
     [hash(token)],
   );
   const row = found.rows[0];
-  return row ? { id: row.id, name: row.display_name, psychicId: row.psychic_id } : "invalid";
+  return row ? { id: row.id, name: row.display_name, psychicId: row.psychic_id, avatar: row.avatar } : "invalid";
 }
 
 /** Answers 401 and returns undefined when the request carries a session token that isn't valid. */
@@ -117,15 +119,16 @@ export function accountRoutes(deps: AccountDeps) {
     const db = await deps.db();
     // A returning person keeps the name and psychic they had; what the app sends only fills gaps.
     const user = (
-      await db.query<{ id: string; display_name: string; psychic_id: string | null; created: boolean }>(
-        `INSERT INTO users (id, apple_sub, display_name, psychic_id, apple_refresh_token)
-         VALUES ($1, $2, $3, $4, $5)
+      await db.query<{ id: string; display_name: string; psychic_id: string | null; avatar: string | null; created: boolean }>(
+        `INSERT INTO users (id, apple_sub, display_name, psychic_id, apple_refresh_token, avatar)
+         VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (apple_sub) DO UPDATE SET
            display_name = CASE WHEN users.display_name = '' THEN EXCLUDED.display_name ELSE users.display_name END,
            psychic_id = COALESCE(users.psychic_id, EXCLUDED.psychic_id),
+           avatar = COALESCE(users.avatar, EXCLUDED.avatar),
            apple_refresh_token = COALESCE(EXCLUDED.apple_refresh_token, users.apple_refresh_token)
-         RETURNING id, display_name, psychic_id, (xmax = 0) AS created`,
-        [crypto.randomUUID(), sub, name, psychicId, refresh],
+         RETURNING id, display_name, psychic_id, avatar, (xmax = 0) AS created`,
+        [crypto.randomUUID(), sub, name, psychicId, refresh, cleanAvatar(b.avatar)],
       )
     ).rows[0];
 
@@ -146,7 +149,7 @@ export function accountRoutes(deps: AccountDeps) {
 
     sendJSON(res, user.created ? 201 : 200, {
       token,
-      user: { id: user.id, name: user.display_name, psychicId: user.psychic_id },
+      user: { id: user.id, name: user.display_name, psychicId: user.psychic_id, avatar: user.avatar },
     });
   }
 
@@ -169,8 +172,10 @@ export function accountRoutes(deps: AccountDeps) {
       if (typeof b.psychicId !== "string" || !getPsychic(b.psychicId)) return sendJSON(res, 400, { code: "bad_request", message: "Unknown psychic." });
       psychicId = b.psychicId;
     }
-    await db.query("UPDATE users SET display_name = $2, psychic_id = $3 WHERE id = $1", [user.id, name, psychicId]);
-    sendJSON(res, 200, { user: { id: user.id, name, psychicId } });
+    // null clears the avatar (back to their initial); leaving it out keeps it.
+    const avatar = b.avatar === undefined ? user.avatar : cleanAvatar(b.avatar);
+    await db.query("UPDATE users SET display_name = $2, psychic_id = $3, avatar = $4 WHERE id = $1", [user.id, name, psychicId, avatar]);
+    sendJSON(res, 200, { user: { id: user.id, name, psychicId, avatar } });
   }
 
   async function signOut(req: http.IncomingMessage, res: http.ServerResponse) {

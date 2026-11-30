@@ -36,6 +36,8 @@ enum PairTheme: String, Codable, CaseIterable, Identifiable {
 /// One of the two people, with the card they drew.
 struct PairPerson: Codable, Hashable {
     let name: String
+    /// The avatar they picked (see `AvatarChoice`), if any.
+    var avatar: String? = nil
     let card: DrawnCard
 }
 
@@ -101,7 +103,7 @@ struct PairReading: Codable, Identifiable, Hashable {
 
 /// What someone holding an invite code sees before they join: who invited them and what about. No cards.
 struct PairInvite: Decodable, Hashable {
-    struct Inviter: Decodable, Hashable { let name: String }
+    struct Inviter: Decodable, Hashable { let name: String; var avatar: String? = nil }
     let code: String
     let psychicId: String
     let theme: PairTheme
@@ -147,20 +149,21 @@ extension ReadingClient {
         let theme: PairTheme
         let question: String
         let friendId: String?
+        let avatar: String?
     }
-    private struct JoinBody: Encodable { let userName: String }
+    private struct JoinBody: Encodable { let userName: String; var avatar: String? = nil }
     private struct Role: Decodable { let role: String }
 
     /// Starts a reading for two: the server draws this person's card and makes the invite code.
     /// With `friendID`, it is addressed to that friend, who finds it in the app: no link is needed.
-    func startPair(psychicID: String, userName: String, theme: PairTheme, question: String, friendID: String? = nil) async throws -> PairReading {
-        let body = StartBody(psychicId: psychicID, userName: userName, theme: theme, question: question, friendId: friendID)
+    func startPair(psychicID: String, userName: String, theme: PairTheme, question: String, friendID: String? = nil, avatar: String? = nil) async throws -> PairReading {
+        let body = StartBody(psychicId: psychicID, userName: userName, theme: theme, question: question, friendId: friendID, avatar: avatar)
         return try JSONDecoder().decode(PairReading.self, from: try await jsonCall("POST", "v1/pairs", body: body))
     }
 
     /// Joins as the friend: the server draws this person's card and the psychic starts writing.
-    func joinPair(code: String, userName: String) async throws -> PairReading {
-        let data = try await jsonCall("POST", "v1/pairs/\(code)/join", body: JoinBody(userName: userName))
+    func joinPair(code: String, userName: String, avatar: String? = nil) async throws -> PairReading {
+        let data = try await jsonCall("POST", "v1/pairs/\(code)/join", body: JoinBody(userName: userName, avatar: avatar))
         return try JSONDecoder().decode(PairReading.self, from: data)
     }
 

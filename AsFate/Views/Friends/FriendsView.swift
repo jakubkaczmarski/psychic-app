@@ -16,6 +16,7 @@ extension View {
 /// Your friends: who has turned today's card, invitations to read together, and the way to add someone.
 struct FriendsView: View {
     @EnvironmentObject var app: AppState
+    @ObservedObject private var nearby = Nearby.shared
     @State private var showSignIn = false
     @State private var loading = false
     @State private var problem: String?
@@ -48,6 +49,15 @@ struct FriendsView: View {
                         if !list.incoming.isEmpty { incoming(list.incoming) }
                         friends(list.friends)
                         addFriend
+                        // The one line that hints at holding two phones together. Switching it on is what
+                        // makes iOS ask about nearby devices; nothing else in the app mentions it.
+                        Toggle("Let As Fate notice friends nearby", isOn: $nearby.isOn)
+                            .font(.system(size: 16))
+                            .foregroundStyle(Theme.textSoft)
+                            .tint(Theme.gold)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 52)
+                            .cardSurface()
                         if !list.blocked.isEmpty { blocked(list.blocked) }
                     } else if problem == nil {
                         HStack(spacing: 10) {
@@ -113,6 +123,7 @@ struct FriendsView: View {
             EyebrowText("Waiting for you")
             ForEach(invitations) { invitation in
                 VStack(alignment: .leading, spacing: 12) {
+                    PersonAvatar(name: invitation.inviterName, avatar: invitation.inviterAvatar, size: 40)
                     Text("\(invitation.inviterName) drew a card and saved one for you")
                         .font(Theme.display(20))
                         .foregroundStyle(Theme.textBright)
@@ -123,7 +134,6 @@ struct FriendsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Button("Draw my card") { app.path.append(.pairJoin(invitation.code)) }
                         .buttonStyle(GoldButtonStyle())
-                    PersonAvatar(name: invitation.inviterName, avatar: invitation.inviterAvatar, size: 40)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)

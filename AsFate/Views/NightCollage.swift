@@ -35,29 +35,46 @@ private struct Scatter {
 }
 
 /// The background: a navy gradient scattered with small stars and a few gold four-pointed ones.
+/// When another phone is close (see `Nearby`), the stars drift toward the edge facing it.
 struct NightSky: View {
+    @ObservedObject private var nearby = Nearby.shared
+
     var body: some View {
+        let pull = nearby.pull
         Canvas { context, size in
+            let strength = pull?.strength ?? 0
+            let toward = pull?.direction ?? .zero
+            // Each star moves by its own amount, nearer ones further, so the sky seems to lean rather than slide.
+            func drifted(_ p: CGPoint, depth: CGFloat) -> CGPoint {
+                let reach = 26 + 90 * depth
+                return CGPoint(x: p.x + toward.dx * strength * reach, y: p.y + toward.dy * strength * reach)
+            }
             var scatter = Scatter(seed: 7)
             for _ in 0..<Int(size.width * size.height / 4800) {
                 let x = scatter.next() * size.width, y = scatter.next() * size.height
                 let r = 0.4 + scatter.next() * 1.1
-                let color = scatter.next() > 0.7 ? Night.gold : Night.cream
-                context.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
-                             with: .color(color.opacity(0.25 + scatter.next() * 0.55)))
+                let gold = scatter.next() > 0.7
+                let opacity = 0.25 + scatter.next() * 0.55
+                let at = drifted(CGPoint(x: x, y: y), depth: (r - 0.4) / 1.1)
+                // The gold ones warm up as the phones close in.
+                let glow = gold ? strength * 0.35 : 0
+                context.fill(Path(ellipseIn: CGRect(x: at.x - r, y: at.y - r, width: r * 2, height: r * 2)),
+                             with: .color((gold ? Night.gold : Night.cream).opacity(min(1, opacity + glow))))
             }
             for _ in 0..<Int(size.width / 170) {
                 let center = CGPoint(x: scatter.next() * size.width, y: scatter.next() * size.height)
                 let r = 5 + scatter.next() * 6
-                context.fill(Self.star(at: center, radius: r), with: .color(Night.gold.opacity(0.75)))
+                context.fill(Self.star(at: drifted(center, depth: 1), radius: r * (1 + strength * 0.5)),
+                             with: .color(Night.gold.opacity(0.75 + strength * 0.25)))
             }
         }
+        .animation(.easeOut(duration: 0.25), value: pull)
         .background(LinearGradient(colors: [Night.skyTop, Night.skyBottom], startPoint: .top, endPoint: .bottom))
         .accessibilityHidden(true)
     }
 
     /// A four-pointed star with thin, concave arms.
-    private static func star(at c: CGPoint, radius r: CGFloat) -> Path {
+    static func star(at c: CGPoint, radius r: CGFloat) -> Path {
         var path = Path()
         let waist = r * 0.16
         for i in 0..<4 {
@@ -241,4 +258,51 @@ struct NightDailyCard: View {
     }
 
     private var firstName: String { app.userName.trimmingCharacters(in: .whitespaces) }
+}
+
+/// The moment two phones touch: a line of gold stars runs from the middle of the screen to the edge
+/// facing the other phone, where the other screen's line meets it, like one constellation across both.
+/// Shown over everything, with no words.
+struct NearbyConstellation: View {
+    @ObservedObject private var nearby = Nearby.shared
+    @State private var progress: CGFloat = 0
+
+    var body: some View {
+        if let toward = nearby.joining {
+            Canvas { context, size in
+                let middle = CGPoint(x: size.width / 2, y: size.height / 2)
+                // Far enough to run off the edge whichever way it points.
+                let length = max(size.width, size.height) * 0.62
+                var scatter = Scatter(seed: 31)
+                let count = 7
+                var points: [CGPoint] = []
+                for i in 0..<count {
+                    let along = CGFloat(i) / CGFloat(count - 1)
+                    // A slight zigzag across the line, so it reads as a constellation and not a ruler.
+                    let across = (scatter.next() - 0.5) * 46 * (i == 0 || i == count - 1 ? 0.2 : 1)
+                    points.append(CGPoint(x: middle.x + toward.dx * length * along - toward.dy * across,
+                                          y: middle.y + toward.dy * length * along + toward.dx * across))
+                }
+                let lit = progress * CGFloat(count)
+                var line = Path()
+                for (i, point) in points.enumerated() where CGFloat(i) < lit {
+                    if i == 0 { line.move(to: point) } else { line.addLine(to: point) }
+                }
+                context.stroke(line, with: .color(Night.gold.opacity(0.6)), lineWidth: 1)
+                for (i, point) in points.enumerated() where CGFloat(i) < lit {
+                    let fresh = min(1, lit - CGFloat(i))
+                    context.fill(NightSky.star(at: point, radius: 7 + 7 * fresh), with: .color(Night.gold.opacity(Double(fresh))))
+                }
+            }
+            .background(Night.skyBottom.opacity(0.55 * min(1, progress * 2)))
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .transition(.opacity)
+            .onAppear {
+                progress = 0
+                withAnimation(.easeOut(duration: 1.3)) { progress = 1 }
+            }
+        }
+    }
 }

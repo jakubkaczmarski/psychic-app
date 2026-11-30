@@ -26,6 +26,44 @@ const STYLE = `
   small { display: block; font-size: 14px; line-height: 1.5; color: #8F8A7C; margin-top: 18px; }
 `;
 
+function shell(title: string, body: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${title}</title>
+<style>${STYLE}</style>
+</head>
+<body>
+<main>
+      ${body}
+</main>
+</body>
+</html>
+`;
+}
+
+/** The page an "add me" link opens: there is no code to type, so someone without the app installs it and taps the link again. */
+export function friendPage(o: { code: string | null; inviter: string | null; appStoreURL: string }): string {
+  const store = o.appStoreURL
+    ? `<a class="button secondary" href="${escapeHTML(o.appStoreURL)}">Get the app</a>`
+    : "";
+  const body = o.code && o.inviter
+    ? `<p class="eyebrow">As Fate</p>
+      <h1>${escapeHTML(o.inviter)} wants to read the cards with you</h1>
+      <p>Add each other in As Fate to see each other's card of the day and start a reading for two in one tap.</p>
+      <a class="button primary" href="asfate://friend/${o.code}">Open in As Fate</a>
+      ${store}
+      <small>No app yet? Install As Fate, then open this link again.</small>`
+    : `<p class="eyebrow">As Fate</p>
+      <h1>This link is no longer open</h1>
+      <p>Ask your friend to send a new one.</p>
+      ${store}`;
+  return shell(o.inviter ? `${escapeHTML(o.inviter)} wants to add you on As Fate` : "As Fate", body);
+}
+
 export function invitePage(o: { code: string | null; inviter: string | null; appStoreURL: string }): string {
   const store = o.appStoreURL
     ? `<a class="button secondary" href="${escapeHTML(o.appStoreURL)}">Get the app</a>`
@@ -44,20 +82,5 @@ export function invitePage(o: { code: string | null; inviter: string | null; app
       <p>It may have expired, or someone has already joined. Ask your friend to send a new one.</p>
       ${store}`;
 
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>${o.inviter ? `${escapeHTML(o.inviter)} invited you to a reading` : "As Fate"}</title>
-<style>${STYLE}</style>
-</head>
-<body>
-<main>
-      ${body}
-</main>
-</body>
-</html>
-`;
+  return shell(o.inviter ? `${escapeHTML(o.inviter)} invited you to a reading` : "As Fate", body);
 }

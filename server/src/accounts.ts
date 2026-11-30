@@ -13,6 +13,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import type pg from "pg";
 import type { Apple } from "./apple.ts";
+import { befriendFromReadings } from "./friends.ts";
 import { getPsychic } from "./psychics.ts";
 import { allow, clientIP, readJSON, requireDevice, sendJSON } from "./util.ts";
 
@@ -137,6 +138,9 @@ export function accountRoutes(deps: AccountDeps) {
     await db.query("UPDATE pair_readings SET inviter_user = $2 WHERE inviter_device = $1 AND inviter_user IS NULL", [device, user.id]);
     await db.query("UPDATE pair_readings SET friend_user = $2 WHERE friend_device = $1 AND friend_user IS NULL", [device, user.id]);
 
+    // Readings finished before signing in count towards friendships too.
+    await befriendFromReadings(db, user.id);
+
     const token = crypto.randomBytes(32).toString("base64url");
     await db.query("INSERT INTO sessions (token_hash, user_id) VALUES ($1, $2)", [hash(token), user.id]);
 
@@ -189,7 +193,7 @@ export function accountRoutes(deps: AccountDeps) {
     const conn = await db.connect();
     try {
       await conn.query("BEGIN");
-      await conn.query("DELETE FROM pair_readings WHERE inviter_user = $1 OR friend_user = $1", [user.id]);
+      await conn.query("DELETE FROM pair_readings WHERE inviter_user = $1 OR friend_user = $1 OR invited_user = $1", [user.id]);
       await conn.query("DELETE FROM users WHERE id = $1", [user.id]);
       await conn.query("COMMIT");
     } catch (err) {

@@ -61,6 +61,52 @@ ALTER TABLE pair_readings ADD COLUMN IF NOT EXISTS inviter_user uuid;
 ALTER TABLE pair_readings ADD COLUMN IF NOT EXISTS friend_user uuid;
 CREATE INDEX IF NOT EXISTS pair_readings_inviter_user ON pair_readings (inviter_user);
 CREATE INDEX IF NOT EXISTS pair_readings_friend_user ON pair_readings (friend_user);
+
+-- Friends. One row per pair of accounts, smaller id first.
+CREATE TABLE IF NOT EXISTS friendships (
+  user_a     uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  user_b     uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_a, user_b),
+  CHECK (user_a < user_b)
+);
+CREATE INDEX IF NOT EXISTS friendships_b ON friendships (user_b);
+-- "Add me" links.
+CREATE TABLE IF NOT EXISTS friend_invites (
+  code       text PRIMARY KEY,
+  user_id    uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS blocks (
+  blocker    uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  blocked    uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (blocker, blocked)
+);
+CREATE INDEX IF NOT EXISTS blocks_blocked ON blocks (blocked);
+-- Reports, for a person to read. A report outlives the reporter's account but not the reported one's.
+CREATE TABLE IF NOT EXISTS reports (
+  id              uuid PRIMARY KEY,
+  reporter_user   uuid REFERENCES users (id) ON DELETE SET NULL,
+  reporter_device text NOT NULL,
+  reported_user   uuid REFERENCES users (id) ON DELETE CASCADE,
+  pair_code       text,
+  reason          text NOT NULL,
+  context         text NOT NULL DEFAULT '',
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+-- The card of the day each account last turned, so friends can see each other's.
+CREATE TABLE IF NOT EXISTS daily_cards (
+  user_id    uuid PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  day        text NOT NULL,
+  card_name  text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+-- A reading for two started with "Read together": only this account can join it.
+ALTER TABLE pair_readings ADD COLUMN IF NOT EXISTS invited_user uuid;
+ALTER TABLE pair_readings ADD COLUMN IF NOT EXISTS invited_name text;
+CREATE INDEX IF NOT EXISTS pair_readings_invited ON pair_readings (invited_user) WHERE status = 'waiting';
 `;
 
 export interface Store {

@@ -50,6 +50,8 @@ struct PairNotice: View {
 /// Also where someone who was given a code by hand types it in.
 struct PairStartView: View {
     @EnvironmentObject var app: AppState
+    /// Set by "Read together": the reading is addressed to this friend, who finds it in the app.
+    var friendID: String? = nil
     @State private var theme: PairTheme = .friendship
     @State private var question = ""
     @State private var name = ""
@@ -61,6 +63,7 @@ struct PairStartView: View {
     @State private var showSignIn = false
 
     private var psychic: Psychic { app.matchedPsychic }
+    private var friend: Friend? { app.friends?.friends.first { $0.id == friendID } }
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var trimmedQuestion: String { question.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var ready: Bool { !trimmedName.isEmpty && (theme != .question || !trimmedQuestion.isEmpty) }
@@ -70,8 +73,9 @@ struct PairStartView: View {
             VStack(alignment: .leading, spacing: 24) {
                 OnboardingHeader(
                     eyebrow: "A reading for two",
-                    title: "Read with a friend",
-                    subtitle: "You each draw one card, whenever suits you. \(psychic.short) reads the two together, and you both get the same reading."
+                    title: friend.map { "Read with \($0.name)" } ?? "Read with a friend",
+                    subtitle: friend.map { "You draw a card now, and \($0.name) finds your invitation in the app. \(psychic.short) reads the two together." }
+                        ?? "You each draw one card, whenever suits you. \(psychic.short) reads the two together, and you both get the same reading."
                 )
 
                 VStack(alignment: .leading, spacing: 10) {
@@ -99,7 +103,7 @@ struct PairStartView: View {
                 }
                 if let problem { PairNotice(text: problem) }
 
-                codeEntry
+                if friendID == nil { codeEntry }
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
@@ -111,6 +115,14 @@ struct PairStartView: View {
         .background(NightSky().ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Night.skyTop, for: .navigationBar)
+        .toolbar {
+            if friendID == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Friends") { app.path.append(.friends) }
+                        .foregroundStyle(Theme.gold)
+                }
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             OnboardingFooter {
                 Button(working ? "Drawing…" : "Draw my card") { draw() }
@@ -170,7 +182,8 @@ struct PairStartView: View {
         working = true
         Task {
             do {
-                let pair = try await app.startPair(name: trimmedName, theme: theme, question: theme == .question ? trimmedQuestion : "")
+                let pair = try await app.startPair(name: trimmedName, theme: theme, question: theme == .question ? trimmedQuestion : "",
+                                                   friendID: friendID)
                 app.replaceTop(with: .pair(pair.id))
             } catch {
                 problem = error.localizedDescription
@@ -193,6 +206,8 @@ struct PairJoinView: View {
     /// The invitation itself can't be used (wrong code, expired, taken), as opposed to a failed attempt to join.
     @State private var closed = false
     @State private var showSignIn = false
+    @State private var showReport = false
+    @State private var reported = false
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -228,6 +243,15 @@ struct PairJoinView: View {
                     PairField(label: "Your first name", prompt: "Your first name", text: $name)
                         .textContentType(.givenName)
                     if let problem { PairNotice(text: problem) }
+                    if reported {
+                        Text("Thank you. We'll look at this invitation.")
+                            .font(.system(size: 14)).foregroundStyle(Theme.muted)
+                    } else {
+                        Button("Report this invitation") { showReport = true }
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.muted)
+                            .frame(minHeight: 44)
+                    }
                 } else if closed {
                     OnboardingHeader(eyebrow: "A reading for two", title: "This invitation can't be opened",
                                      subtitle: problem ?? "Ask your friend to send a new one.")
@@ -264,6 +288,16 @@ struct PairJoinView: View {
             }
         }
         .sheet(isPresented: $showSignIn) { SignInSheet { join() } }
+        .reportDialog("Report this invitation?", isPresented: $showReport) { reason in
+            Task {
+                do {
+                    try await app.report(pairCode: code, reason: reason)
+                    reported = true
+                } catch {
+                    problem = error.localizedDescription
+                }
+            }
+        }
         .task { await load() }
     }
 

@@ -137,6 +137,16 @@ Two friends each draw a card, at different times, and the psychic reads the pair
 - It needs the live server with a database; in demo mode the start screen says so.
 - Starting or joining asks you to sign in first (see Accounts).
 
+### Friends
+Opened with **Friends** at the top of the "Read with a friend" screen. Needs an account.
+
+- Friends appear once you finish a reading for two with someone who has an account, or when someone accepts your link (**Make my link**, then share it).
+- Each friend shows their card of the day once you have both turned yours.
+- **Read together** starts a reading for two addressed to that friend. They find it under "Waiting for you" on their Friends screen and on the home tile; there is no link to send.
+- The **…** menu on a friend has Report, Block and Remove friend. A reading for two has Report and Block in its menu, and an invitation has "Report this invitation".
+- Blocked people are listed at the bottom with Unblock.
+- Turning your card of the day tells the server which card it was, only when you are signed in.
+
 ### Accounts
 Sign in with Apple, and only for reading with a friend. Onboarding and solo readings never ask.
 
@@ -144,7 +154,7 @@ Sign in with Apple, and only for reading with a friend. Onboarding and solo read
 - No name or email is requested from Apple; the first name typed in the app is used.
 - The session token is kept in the Keychain. If the server says the session has ended, or you stop using your Apple Account with the app, the app signs out and asks again next time.
 - **Settings → Account** has **Sign out** and **Delete account**. Deleting removes the account and its readings for two from the server and this phone; your own chats stay.
-- Debug builds have **Debug: carry on without signing in** on the sheet, because the simulator has no Apple Account.
+- Debug builds have **Debug: carry on without signing in** on the sheet, because the simulator has no Apple Account. To test friends there, launch a debug build already signed in with a session made by hand on a test server: `-debugSessionToken <token> -debugAccountID <id> -debugAccountName <name>`.
 - The Sign in with Apple capability is in `AsFate.entitlements` and must be on for the app ID in the Apple developer account.
 
 ### Daily: card of the day, moods and morning messages
@@ -194,6 +204,12 @@ Screens say "For entertainment only" without labelling the psychics as AI, for a
 | `GET /v1/me`, `PATCH /v1/me` | The signed-in account; change its name or psychic |
 | `POST /v1/auth/signout` | Ends this session |
 | `DELETE /v1/account` | Deletes the account, its sessions and linked phones, and every reading for two it took part in, then revokes the sign-in at Apple |
+| `GET /v1/friends` | Friends with their cards of the day, invitations to read together, and blocked people |
+| `DELETE /v1/friends/<id>`, `POST /v1/friends/<id>/block`, `POST /v1/friends/<id>/report`, `DELETE /v1/blocks/<id>` | Remove, block, report and unblock |
+| `POST /v1/friend-invites`, `GET /v1/friend-invites/<code>`, `POST /v1/friend-invites/<code>/accept` | Make an "add me" link, see who it is from, accept it |
+| `PUT /v1/daily-card` | Takes `{ day, card }`: the card of the day the app turned, so friends can see it |
+| `POST /v1/pairs/<code>/report`, `POST /v1/pairs/<code>/block` | Report or block the other person in a reading for two. An invitation can be reported without an account |
+| `GET /f/<code>` | The web page an "add me" link opens |
 | `GET /r/<code>` | The web page an invite link opens: an "Open in As Fate" button (`asfate://pair/<code>`) and the code to type in |
 
 - The psychics' instructions are built from `server/psychics/` by `server/src/psychics.ts`. The persona part is prompt-cached, so a long character bible costs little after the first reading. The app sends only the chat, so it can't be used as a free general-purpose Claude proxy.
@@ -218,7 +234,15 @@ Accounts (`server/src/accounts.ts`, `server/src/apple.ts`) use Sign in with Appl
 - Signing in links the phone's device ID to the account, and readings for two that phone took part in earlier join the account.
 - With a Sign in with Apple key configured (`APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`), the server keeps a refresh token so deleting the account also revokes the sign-in at Apple, which App Review expects. Without the key, deletion still removes all the data.
 
-Tests: `npm test` in `server/` runs the pair and account endpoints against a real Postgres, with the psychic's reply stubbed and Apple played by a key pair made in the test. It uses `TEST_DATABASE_URL`, or a local database called `asfate_test` (`createdb asfate_test`), and empties every table there.
+Friends (`server/src/friends.ts`) need an account:
+
+- Two accounts become friends when a reading for two between them finishes, or when one accepts the other's "add me" link (`asfate://friend/<code>`, good for 30 days). Either can remove the other.
+- A friend's card of the day is returned only once both have turned theirs for the same day.
+- `POST /v1/pairs` with `friendId` starts a reading addressed to that friend ("Read together"): it shows up in their `GET /v1/friends` and nobody else can join it, even with the code.
+- Blocking ends the friendship, withdraws open invitations between the two, and closes add-me links and reading invitations in both directions. The blocked person isn't told; they see an invitation that is no longer open.
+- Reports go into the `reports` table with the reason, who was reported and the name and question involved, and a line is logged. Nothing is automatic: someone has to read them. App Review expects reports to be acted on within 24 hours.
+
+Tests: `npm test` in `server/` runs the pair, account and friends endpoints against a real Postgres, with the psychic's reply stubbed and Apple played by a key pair made in the test. It uses `TEST_DATABASE_URL`, or a local database called `asfate_test` (`createdb asfate_test`), and empties every table there.
 
 Environment variables:
 
@@ -280,6 +304,8 @@ To use Psychic Studio, deploy `studio/` as a second service with a persistent vo
 | `AsFate/Views/Pair/` | Start and join screens, the reading for two itself, its share image, home tile and list row |
 | `AsFate/Account.swift` | The account, the session token in the Keychain, and the sign-in and deletion calls |
 | `AsFate/Views/SignInSheet.swift` | The Sign in with Apple sheet |
+| `AsFate/Friends.swift` | Friends, add-me links, block and report: the model and the server calls |
+| `AsFate/Views/Friends/` | The Friends screen and the screen an add-me link opens |
 | `AsFate.entitlements` | The Sign in with Apple capability |
 | `AsFate-Info.plist` | The `asfate://` link scheme. Everything else in the Info.plist comes from the build settings |
 | `AsFate/PsychicPhotos.swift` | Psychic photos changed in Psychic Studio. When the app becomes active it asks `/v1/psychics` for photo versions and downloads only photos whose version changed, saving them on the phone (Application Support), so they aren't fetched every launch and work offline. Without one, the built-in photo is used |
@@ -291,7 +317,8 @@ To use Psychic Studio, deploy `studio/` as a second service with a persistent vo
 - Create the Fate+ products in App Store Connect and paste a TelemetryDeck App ID into `Analytics.appID`.
 - Add links to your Terms of Use (EULA) and Privacy Policy on the paywall and in the App Store description: Apple requires them for subscriptions.
 
-- Update the Privacy Policy and the App Store privacy answers for accounts: the server now stores a user ID from Apple and a first name (both linked to the person, used for app functionality, not for tracking), plus the cards and text of readings for two. No email is collected.
+- Update the Privacy Policy and the App Store privacy answers for accounts: the server now stores a user ID from Apple and a first name (both linked to the person, used for app functionality, not for tracking), the cards and text of readings for two, who is friends with whom, and the card of the day each signed-in person last turned. No email is collected.
+- Decide who reads the `reports` table and how they are told about a new report; today a report is only stored and logged.
 - Turn on Sign in with Apple for the app ID, create a Sign in with Apple key and set `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` on the server, then set `PAIRS_REQUIRE_ACCOUNT=1`.
 - Deploy the server over HTTPS and point the app at it.
 - Add real user accounts or App Attest if you need stronger protection than per-device limits.

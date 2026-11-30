@@ -7,6 +7,7 @@ import { type Spread, SPREADS, drawSpread, isSpread, openSpread, pairNote, publi
 import { accountRoutes } from "./accounts.ts";
 import { apple } from "./apple.ts";
 import { openStore } from "./db.ts";
+import { friendRoutes } from "./friends.ts";
 import { type PairInput, pairRoutes } from "./pairs.ts";
 import { allow, clientIP, readJSON, requireDevice, sendJSON } from "./util.ts";
 
@@ -266,6 +267,7 @@ const pairs = store
   : null;
 const signIn = apple({ bundleId: APPLE_BUNDLE_ID, teamId: APPLE_TEAM_ID, keyId: APPLE_KEY_ID, privateKey: APPLE_PRIVATE_KEY });
 const accounts = store ? accountRoutes({ db: store.ready, apple: signIn }) : null;
+const friends = store ? friendRoutes({ db: store.ready, publicURL: PUBLIC_URL, appStoreURL: APP_STORE_URL }) : null;
 if (!store) console.warn("DATABASE_URL is not set: readings for two and accounts are switched off.");
 else if (!signIn.canRevoke) {
   console.warn("APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY are not all set: deleting an account won't revoke its sign-in at Apple.");
@@ -307,6 +309,10 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith("/v1/auth/") || url.pathname === "/v1/me" || url.pathname === "/v1/account") {
       if (!accounts) return sendJSON(res, 503, { code: "accounts_unavailable", message: "Signing in isn't available right now." });
       if (await accounts.handle(req, res, url)) return;
+    }
+    if (/^\/(v1\/(friends|friend-invites|blocks|daily-card|pairs\/[^/]+\/(report|block))|f\/)/.test(url.pathname)) {
+      if (!friends) return sendJSON(res, 503, { code: "friends_unavailable", message: "Friends aren't available right now." });
+      if (await friends.handle(req, res, url)) return;
     }
     if (url.pathname.startsWith("/v1/pairs") || url.pathname.startsWith("/r/")) {
       if (!pairs) return sendJSON(res, 503, { code: "pairs_unavailable", message: "Readings for two aren't available right now." });

@@ -38,6 +38,9 @@ struct PairView: View {
     @State private var turned = false
     @State private var shareImage: Image?
     @State private var confirmDelete = false
+    @State private var showReport = false
+    @State private var confirmBlock = false
+    @State private var notice: String?
 
     /// From this width up (an unfolded iPhone Duo on its side) the cards sit on the left page and the reading on the right.
     private static let spreadWidth: CGFloat = 760
@@ -91,6 +94,12 @@ struct PairView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    if pair.other != nil {
+                        Button("Report \(pair.other?.name ?? "")…", systemImage: "exclamationmark.bubble") { showReport = true }
+                        if app.account != nil {
+                            Button("Block \(pair.other?.name ?? "")", systemImage: "hand.raised") { confirmBlock = true }
+                        }
+                    }
                     Button("Remove from this phone", systemImage: "trash", role: .destructive) { confirmDelete = true }
                 } label: {
                     Image(systemName: "ellipsis.circle").foregroundStyle(Theme.gold)
@@ -106,6 +115,30 @@ struct PairView: View {
         } message: {
             Text(pair.other == nil ? "The invitation stops working for you, and can't be brought back."
                  : "\(pair.other?.name ?? "Your friend") keeps their copy.")
+        }
+        .reportDialog("Report \(pair.other?.name ?? "this person")?", isPresented: $showReport) { reason in
+            Task {
+                do {
+                    try await app.report(pairCode: pair.code, reason: reason)
+                    notice = "Thank you. We'll look at your report."
+                } catch {
+                    notice = error.localizedDescription
+                }
+            }
+        }
+        .confirmationDialog("Block \(pair.other?.name ?? "this person")?", isPresented: $confirmBlock, titleVisibility: .visible) {
+            Button("Block", role: .destructive) {
+                Task {
+                    do {
+                        try await app.block(pair: pair)
+                        if !app.path.isEmpty { app.path.removeLast() }
+                    } catch {
+                        notice = error.localizedDescription
+                    }
+                }
+            }
+        } message: {
+            Text("You stop being friends, neither of you can invite the other again, and this reading is removed from this phone. They aren't told.")
         }
         .onAppear {
             withAnimation(.spring(response: 0.7, dampingFraction: 0.75).delay(0.25)) { turned = true }
@@ -132,8 +165,9 @@ struct PairView: View {
         let subtitle: String
         switch pair.status {
         case .waiting:
-            title = "Your card is drawn. Now your friend's."
-            subtitle = "Send the invitation. \(psychic.short) reads the two cards together once your friend has drawn theirs."
+            title = pair.invited.map { "Your card is drawn. Now \($0)'s." } ?? "Your card is drawn. Now your friend's."
+            subtitle = pair.invited.map { "\(psychic.short) reads the two cards together once \($0) has drawn theirs." }
+                ?? "Send the invitation. \(psychic.short) reads the two cards together once your friend has drawn theirs."
         case .reading:
             title = "\(psychic.short) is reading your two cards"
             subtitle = "You and \(friend) get the same reading. It takes a moment."
@@ -153,7 +187,7 @@ struct PairView: View {
     private func cards(_ pair: PairReading, cardWidth: CGFloat) -> some View {
         HStack(alignment: .top, spacing: 16) {
             person(pair.inviter, label: pair.isInviter ? "You" : pair.inviter.name, pair: pair, width: cardWidth)
-            person(pair.friend, label: pair.isInviter ? (pair.friend?.name ?? "Your friend") : "You", pair: pair, width: cardWidth)
+            person(pair.friend, label: pair.isInviter ? (pair.friend?.name ?? pair.invited ?? "Your friend") : "You", pair: pair, width: cardWidth)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 20)
@@ -183,9 +217,10 @@ struct PairView: View {
     }
 
     @ViewBuilder private func detail(_ pair: PairReading, _ psychic: Psychic) -> some View {
+        if let notice { PairNotice(text: notice) }
         switch pair.status {
         case .waiting:
-            invitation(pair)
+            if let invited = pair.invited { waitingFor(invited) } else { invitation(pair) }
             if let mine = pair.me { meaning(mine, title: "Your card") }
         case .reading:
             HStack(spacing: 10) {
@@ -215,6 +250,20 @@ struct PairView: View {
             Button("Start a new reading") { app.replaceTop(with: .pairStart) }
                 .buttonStyle(GoldButtonStyle())
         }
+    }
+
+    /// Shown instead of the invitation when the reading was addressed to a friend: there is nothing to send.
+    private func waitingFor(_ name: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            EyebrowText("Waiting for \(name)")
+            Text("\(name) will find your invitation under Friends, next time they open the app.")
+                .font(.system(size: 16))
+                .foregroundStyle(Theme.textSoft)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface(strong: true)
     }
 
     private func invitation(_ pair: PairReading) -> some View {
@@ -353,6 +402,7 @@ struct PairTile: View {
 
     private var line: String {
         let waiting = app.pairReadings.filter { $0.status == .waiting }.count
+        if let invitation = app.friends?.incoming.first { return "\(invitation.inviterName) drew a card and saved one for you" }
         if app.pairReadings.contains(where: { $0.status == .reading }) { return "Both cards are drawn · the reading is coming" }
         if waiting == 1 { return "1 invitation waiting for a friend" }
         if waiting > 1 { return "\(waiting) invitations waiting for friends" }

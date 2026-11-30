@@ -31,6 +31,8 @@ struct AsFateApp: App {
                 // A friend may have drawn their card while the app was closed.
                 app.refreshOpenPairs()
                 app.checkAppleCredential()
+                // Friends' cards of the day and invitations change while the app is closed.
+                Task { try? await app.refreshFriends() }
                 Analytics.appBecameActive()
             }
         }
@@ -54,6 +56,9 @@ struct RootView: View {
                             case .pairStart: PairStartView()
                             case .pairJoin(let code): PairJoinView(code: code)
                             case .pair(let id): PairView(id: id)
+                            case .pairWith(let friendID): PairStartView(friendID: friendID)
+                            case .friends: FriendsView()
+                            case .friendInvite(let code): FriendInviteView(code: code)
                             }
                         }
                 }
@@ -63,11 +68,11 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.3), value: app.onboarded)
-        // An invite to a reading for two: asfate://pair/<code>.
-        .onOpenURL { app.openPairLink($0) }
+        // An invite to a reading for two (asfate://pair/<code>) or to be friends (asfate://friend/<code>).
+        .onOpenURL { app.openLink($0) }
         // A link opened before onboarding was finished waits until the app is ready for it.
         .onChange(of: app.onboarded) { _, onboarded in
-            if onboarded, let code = app.pendingPairCode { app.openPair(code: code) }
+            if onboarded { app.openPendingLink() }
         }
     }
 }

@@ -11,6 +11,7 @@ import http from "node:http";
 import type pg from "pg";
 import { type DeckId, type DrawnCard, deal, findCard, isDeck, publicCard } from "./cards.ts";
 import { type User, optionalUser } from "./accounts.ts";
+import { areFriends, befriend, isBlocked } from "./friends.ts";
 import { invitePage } from "./invite.ts";
 import { type PairTheme, getPsychic } from "./psychics.ts";
 import { allow, clientIP, readJSON, requireDevice, sendJSON } from "./util.ts";
@@ -79,6 +80,9 @@ interface Row {
   friend_user: string | null;
   friend_name: string | null;
   friend_card: StoredCard | null;
+  /** Set when the reading was started with "Read together": the only account that may join. */
+  invited_user: string | null;
+  invited_name: string | null;
   status: "waiting" | "reading" | "done" | "failed";
   reading_text: string | null;
   attempts: number;
@@ -136,6 +140,8 @@ export function pairRoutes(deps: PairDeps) {
       friend: row.friend_card
         ? { name: row.friend_name ?? "", card: publicCard(drawn(deck, row.friend_card), row.friend_name ?? "") }
         : null,
+      // Who it is waiting for, when it was addressed to a friend rather than shared as a link.
+      invited: row.invited_name,
       reading: row.reading_text,
       createdAt: row.created_at.toISOString(),
       expiresAt: row.expires_at.toISOString(),
@@ -194,6 +200,8 @@ export function pairRoutes(deps: PairDeps) {
         "UPDATE pair_readings SET status = 'done', reading_text = $2, completed_at = now() WHERE id = $1 AND reading_text IS NULL",
         [row.id, text],
       );
+      // Two people with accounts who finish a reading together become friends.
+      if (row.inviter_user && row.friend_user) await befriend(db, row.inviter_user, row.friend_user).catch(() => false);
     } catch (err) {
       console.error(`Pair reading ${row.code} failed:`, err instanceof Error ? err.message : err);
       await db
@@ -249,14 +257,25 @@ export function pairRoutes(deps: PairDeps) {
     const db = await deps.db();
     const user = await caller(db, req, res, true);
     if (user === undefined) return;
+    // "Read together": addressed to one friend, who finds it in the app, so no link is needed.
+    let invited: { id: string; name: string } | null = null;
+    if (body.friendId !== undefined && body.friendId !== null) {
+      const friend = typeof body.friendId === "string" && /^[0-9a-f-]{36}$/.test(body.friendId)
+        ? (await db.query<{ id: string; display_name: string }>("SELECT id, display_name FROM users WHERE id = $1", [body.friendId])).rows[0]
+        : undefined;
+      if (!user || !friend || !(await areFriends(db, user.id, friend.id))) {
+        return sendJSON(res, 403, { code: "not_friends", message: "You can only read together with a friend." });
+      }
+      invited = { id: friend.id, name: friend.display_name || "your friend" };
+    }
     const deck = persona.deck ?? "tarot";
     const card = stored(deal(deck, 1)[0]);
-    const values = [body.psychicId, deck, theme, question, device, name, JSON.stringify(card), user?.id ?? null];
+    const values = [body.psychicId, deck, theme, question, device, name, JSON.stringify(card), user?.id ?? null, invited?.id ?? null, invited?.name ?? null];
     // A new code can collide with an existing one; try again with another.
     for (let tries = 0; tries < 5; tries++) {
       const inserted = await db.query<Row>(
-        `INSERT INTO pair_readings (id, code, psychic_id, deck, theme, question, inviter_device, inviter_name, inviter_card, inviter_user, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now() + interval '${INVITE_DAYS} days')
+        `INSERT INTO pair_readings (id, code, psychic_id, deck, theme, question, inviter_device, inviter_name, inviter_card, inviter_user, invited_user, invited_name, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now() + interval '${INVITE_DAYS} days')
          ON CONFLICT (code) DO NOTHING RETURNING *`,
         [crypto.randomUUID(), newCode(), ...values],
       );
@@ -295,6 +314,12 @@ export function pairRoutes(deps: PairDeps) {
     const user = await caller(db, req, res, true);
     if (user === undefined) return;
 
+    // An invitation addressed to one friend is closed to everyone else, and so is one from someone
+    // who has blocked the caller (or been blocked by them). Both look like an invitation already taken.
+    if ((row.invited_user && row.invited_user !== user?.id) || (user && row.inviter_user && (await isBlocked(db, user.id, row.inviter_user)))) {
+      return sendJSON(res, 409, { code: "taken", message: "This invitation isn't open to you." });
+    }
+
     // The friend draws from what is left of the deck: never the card the inviter holds.
     const deck = deckOf(row);
     const card = deal(deck, 2).find((d) => d.card.name !== row.inviter_card.name)!;
@@ -331,6 +356,9 @@ export function pairRoutes(deps: PairDeps) {
     }
     if (expired(row)) return sendJSON(res, 410, { code: "expired", message: "This invitation has expired. Ask your friend for a new one." });
     if (row.status !== "waiting") return sendJSON(res, 409, { code: "taken", message: "Someone has already joined this reading." });
+    if (row.invited_user && row.invited_user !== user?.id) {
+      return sendJSON(res, 409, { code: "taken", message: "This invitation isn't open to you." });
+    }
     sendJSON(res, 200, preview(row));
   }
 

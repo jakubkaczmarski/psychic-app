@@ -305,10 +305,16 @@ test("an uploaded photo becomes the avatar, is served, and goes when it is no lo
   assert.equal((await call("GET", `/v1/pairs/${started.code}`, { device: benPhone })).body.inviter.photo, started.inviter.photo);
   const joined = (await call("POST", `/v1/pairs/${started.code}/join`, { device: benPhone, token: ben.token, body: { userName: "Ben", avatar: "photo" } })).body;
   assert.equal(joined.friend.photo, `/v1/avatars/${ben.user.id}?v=1`);
+  // The reading always points at the current photo: replacing it changes what both people are sent,
+  // and removing it leaves them with no photo, not a stale one.
+  await upload(ana.token, jpeg(2000, 9));
+  assert.equal((await call("GET", `/v1/pairs/${started.code}`, { device: benPhone, token: ben.token })).body.inviter.photo, `/v1/avatars/${ana.user.id}?v=3`);
 
   // Picking a built-in avatar removes the photo from the server.
   assert.deepEqual((await call("PATCH", "/v1/me", { token: ana.token, body: { avatar: "moon" } })).body.user.photo, null);
   assert.equal((await fetch(`${base}/v1/avatars/${ana.user.id}`)).status, 404);
+  const afterRemoval = (await call("GET", `/v1/pairs/${started.code}`, { device: benPhone, token: ben.token })).body;
+  assert.deepEqual([afterRemoval.inviter.avatar, afterRemoval.inviter.photo], ["photo", null]);
   assert.equal((await db!.query("SELECT avatar_photo FROM users WHERE id = $1", [ana.user.id])).rows[0].avatar_photo, null);
 
   // So does removing it outright, and deleting the account.

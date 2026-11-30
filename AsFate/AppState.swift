@@ -43,7 +43,7 @@ final class AppState: ObservableObject {
     @Published var avatarID: String? {
         didSet {
             defaults.set(avatarID, forKey: "avatar")
-            guard avatarID != oldValue, account != nil, let client else { return }
+            guard avatarID != oldValue, account != nil, !adoptingAccountPhoto, let client else { return }
             if avatarID == "photo" {
                 uploadAvatarPhoto()
             } else {
@@ -53,6 +53,8 @@ final class AppState: ObservableObject {
             }
         }
     }
+    /// Set while a photo already on the account is being brought to this phone, so it isn't sent straight back.
+    private var adoptingAccountPhoto = false
     /// Why your photo couldn't be saved on your account, if it couldn't. Shown beside the picker.
     @Published var avatarProblem: String?
 
@@ -155,12 +157,14 @@ final class AppState: ObservableObject {
             // The Keychain outlives a deleted app; a token with no account beside it is from an earlier install.
             SessionStore.clear()
         }
+        var debugSignedIn = false
         #if DEBUG
         // The simulator has no Apple Account, so a debug build can be launched already signed in with a
         // session made by hand on a test server: -debugSessionToken <token> -debugAccountID <id> -debugAccountName <name>
         if let token = defaults.string(forKey: "debugSessionToken"), let id = defaults.string(forKey: "debugAccountID") {
             SessionStore.save(token)
             account = Account(id: id, name: defaults.string(forKey: "debugAccountName") ?? "", appleUserID: "debug")
+            debugSignedIn = true
         }
         #endif
         serverURL = defaults.string(forKey: "serverURL") ?? ReadingClient.defaultServerURL
@@ -182,6 +186,14 @@ final class AppState: ObservableObject {
         freeUsed = defaults.integer(forKey: "freeUsed")
         freeDay = defaults.string(forKey: "freeDay")
         lockedDay = defaults.string(forKey: "lockedDay")
+        if debugSignedIn {
+            // Run the same step a real sign-in runs afterwards, asking the server what the account has.
+            Task { @MainActor [weak self] in
+                guard let self, let client = self.client else { return }
+                let me = try? await client.me()
+                self.afterSignIn(savedAvatar: me?.avatar, savedPhoto: me?.photo)
+            }
+        }
     }
 
     // MARK: Free messages and Fate+
@@ -395,15 +407,33 @@ final class AppState: ObservableObject {
                                                      name: name, psychicID: matchedPsychicID, avatar: avatarID)
         SessionStore.save(signedIn.token)
         account = Account(id: signedIn.user.id, name: signedIn.user.name, appleUserID: credential.user)
-        // An account that already had an icon keeps it: the one saved on the server replaces this phone's avatar pick.
+        Analytics.track(.signedIn)
+        afterSignIn(savedAvatar: signedIn.user.avatar, savedPhoto: signedIn.user.photo)
+    }
+
+    /// Settles the avatar between this phone and the account once signed in, and registers for pushes.
+    /// - A photo chosen on this phone before signing in has been waiting here: it is uploaded now.
+    /// - Otherwise an account that already has an avatar keeps it, and this phone takes it on.
+    private func afterSignIn(savedAvatar: String?, savedPhoto: String?) {
         if avatarID == "photo" {
-            // A photo chosen before signing in has been waiting on the phone.
             uploadAvatarPhoto()
-        } else if let saved = AvatarChoice.find(signedIn.user.avatar) {
+        } else if savedAvatar == "photo", let savedPhoto {
+            Task { await adoptAccountPhoto(at: savedPhoto) }
+        } else if let saved = AvatarChoice.find(savedAvatar) {
             avatarID = saved.id
         }
-        Analytics.track(.signedIn)
         sendPushToken()
+    }
+
+    /// Fetches the photo already on the account, so it shows on this phone too.
+    private func adoptAccountPhoto(at path: String) async {
+        guard let base = client?.baseURL, let url = URL(string: path, relativeTo: base),
+              let (data, response) = try? await URLSession.shared.data(from: url),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              AvatarPhotos.shared.setOwn(from: data) else { return }
+        adoptingAccountPhoto = true
+        avatarID = "photo"
+        adoptingAccountPhoto = false
     }
 
     /// Signs out on this phone. Readings for two already saved here stay.
@@ -521,7 +551,12 @@ final class AppState: ObservableObject {
         Task { for id in open { await refreshPair(id) } }
     }
 
+    /// Removes a reading from this phone. An invitation of yours that nobody has joined is also
+    /// withdrawn on the server, so it can't be joined after you've let go of it.
     func deletePair(_ id: String) {
+        if let pair = pairReading(id), pair.isInviter, pair.status == .waiting, let client {
+            Task { try? await client.withdrawPair(code: pair.code) }
+        }
         pairReadings.removeAll { $0.id == id }
     }
 

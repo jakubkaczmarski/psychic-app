@@ -208,6 +208,23 @@ test("an invitation nobody joined expires", { skip }, async () => {
   assert.equal((await call("GET", `/v1/pairs/${body.code}`, ana)).status, 404);
 });
 
+test("an invitation can be withdrawn by the person who made it, until someone joins", { skip }, async () => {
+  const ana = device(), ben = device();
+  const { body } = await start(ana);
+  // Not by someone else.
+  assert.equal((await call("DELETE", `/v1/pairs/${body.code}`, ben)).status, 404);
+  assert.equal((await call("DELETE", `/v1/pairs/${body.code}`, ana)).status, 200);
+  assert.equal((await call("GET", `/v1/pairs/${body.code}`, ben)).status, 404);
+  assert.equal((await call("POST", `/v1/pairs/${body.code}/join`, ben, { userName: "Ben" })).status, 404);
+
+  // Once it is a reading two people share, neither can delete it for the other.
+  const shared = (await start(ana)).body.code;
+  await call("POST", `/v1/pairs/${shared}/join`, ben, { userName: "Ben" });
+  assert.equal((await call("DELETE", `/v1/pairs/${shared}`, ana)).body.code, "joined");
+  assert.equal((await call("DELETE", `/v1/pairs/${shared}`, ben)).status, 404);
+  await finished(shared, ben);
+});
+
 test("bad requests are turned away", { skip }, async () => {
   const ana = device();
   assert.equal((await call("POST", "/v1/pairs", null, { psychicId: "selene", userName: "Ana", theme: "love" })).status, 400);

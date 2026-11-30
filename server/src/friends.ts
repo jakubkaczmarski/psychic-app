@@ -124,10 +124,15 @@ export function friendRoutes(deps: FriendDeps) {
       [me.id],
     );
     // Invitations to read together that a friend addressed to this account and nobody has joined yet.
-    const incoming = await db.query<{ code: string; inviter_name: string; inviter_avatar: string | null; inviter_photo: string | null; theme: string; question: string; psychic_id: string }>(
-      `SELECT code, inviter_name, inviter_avatar, inviter_photo, theme, question, psychic_id FROM pair_readings
-       WHERE invited_user = $1 AND status = 'waiting' AND expires_at > now()
-       ORDER BY created_at DESC`,
+    const incoming = await db.query<{
+      code: string; inviter_name: string; inviter_avatar: string | null; theme: string; question: string; psychic_id: string;
+      uid: string | null; uavatar: string | null; has_photo: boolean | null; avatar_photo_version: number | null;
+    }>(
+      `SELECT p.code, p.inviter_name, p.inviter_avatar, p.theme, p.question, p.psychic_id,
+              u.id AS uid, u.avatar AS uavatar, (u.avatar_photo IS NOT NULL) AS has_photo, u.avatar_photo_version
+       FROM pair_readings p LEFT JOIN users u ON u.id = p.inviter_user
+       WHERE p.invited_user = $1 AND p.status = 'waiting' AND p.expires_at > now()
+       ORDER BY p.created_at DESC`,
       [me.id],
     );
     const blocked = await db.query<{ id: string; display_name: string }>(
@@ -151,7 +156,8 @@ export function friendRoutes(deps: FriendDeps) {
         };
       }),
       incoming: incoming.rows.map((p) => ({
-        code: p.code, inviterName: p.inviter_name, inviterAvatar: p.inviter_avatar, inviterPhoto: p.inviter_photo, theme: p.theme, question: p.question, psychicId: p.psychic_id,
+        code: p.code, inviterName: p.inviter_name, inviterAvatar: p.inviter_avatar, inviterPhoto: p.inviter_avatar === "photo" && p.uid ? photoPath(p.uid, p.uavatar, Boolean(p.has_photo), p.avatar_photo_version ?? 0) : null,
+        theme: p.theme, question: p.question, psychicId: p.psychic_id,
       })),
       blocked: blocked.rows.map((b) => ({ id: b.id, name: nameOr(b.display_name) })),
       turnedToday: mine,

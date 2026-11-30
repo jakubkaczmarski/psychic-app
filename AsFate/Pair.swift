@@ -169,6 +169,11 @@ extension ReadingClient {
         return try JSONDecoder().decode(PairReading.self, from: data)
     }
 
+    /// Withdraws an invitation nobody has joined yet.
+    func withdrawPair(code: String) async throws {
+        _ = try await jsonCall("DELETE", "v1/pairs/\(code)", body: nil as JoinBody?)
+    }
+
     /// Where a reading stands, or the invitation for someone yet to join.
     func pair(code: String) async throws -> PairLookup {
         let data = try await jsonCall("GET", "v1/pairs/\(code)", body: nil as JoinBody?)

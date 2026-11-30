@@ -4,6 +4,7 @@
 //   POST /v1/pairs              start one             → the pair, with the invite code and link
 //   POST /v1/pairs/:code/join   join as the friend    → the pair
 //   GET  /v1/pairs/:code        where it stands       → the pair (a short preview for someone yet to join)
+//   DELETE /v1/pairs/:code      withdraw an invitation nobody has joined (only the person who made it)
 //   GET  /r/:code               the page an invite link opens in a browser
 
 import crypto from "node:crypto";
@@ -14,7 +15,7 @@ import { type User, optionalUser } from "./accounts.ts";
 import { areFriends, befriend, isBlocked } from "./friends.ts";
 import { invitePage } from "./invite.ts";
 import { type PairTheme, getPsychic } from "./psychics.ts";
-import { allow, cleanAvatar, clientIP, readJSON, requireDevice, sendJSON } from "./util.ts";
+import { allow, cleanAvatar, clientIP, photoPath, readJSON, requireDevice, sendJSON } from "./util.ts";
 
 /** What the psychic needs to write the reading. */
 export interface PairInput {
@@ -78,13 +79,14 @@ interface Row {
   inviter_user: string | null;
   inviter_name: string;
   inviter_avatar: string | null;
-  inviter_photo: string | null;
+  /** Not stored: where their photo is served now, filled in by `withPhotos` when the reading is sent out. */
+  inviter_photo?: string | null;
   inviter_card: StoredCard;
   friend_device: string | null;
   friend_user: string | null;
   friend_name: string | null;
   friend_avatar: string | null;
-  friend_photo: string | null;
+  friend_photo?: string | null;
   friend_card: StoredCard | null;
   /** Set when the reading was started with "Read together": the only account that may join. */
   invited_user: string | null;
@@ -142,9 +144,9 @@ export function pairRoutes(deps: PairDeps) {
       deck,
       theme: row.theme,
       question: row.question,
-      inviter: { name: row.inviter_name, avatar: row.inviter_avatar, photo: row.inviter_photo, card: publicCard(drawn(deck, row.inviter_card), row.inviter_name) },
+      inviter: { name: row.inviter_name, avatar: row.inviter_avatar, photo: row.inviter_photo ?? null, card: publicCard(drawn(deck, row.inviter_card), row.inviter_name) },
       friend: row.friend_card
-        ? { name: row.friend_name ?? "", avatar: row.friend_avatar, photo: row.friend_photo, card: publicCard(drawn(deck, row.friend_card), row.friend_name ?? "") }
+        ? { name: row.friend_name ?? "", avatar: row.friend_avatar, photo: row.friend_photo ?? null, card: publicCard(drawn(deck, row.friend_card), row.friend_name ?? "") }
         : null,
       // Who it is waiting for, when it was addressed to a friend rather than shared as a link.
       invited: row.invited_name,
@@ -162,7 +164,7 @@ export function pairRoutes(deps: PairDeps) {
     psychicId: row.psychic_id,
     theme: row.theme,
     question: row.question,
-    inviter: { name: row.inviter_name, avatar: row.inviter_avatar, photo: row.inviter_photo },
+    inviter: { name: row.inviter_name, avatar: row.inviter_avatar, photo: row.inviter_photo ?? null },
     expiresAt: row.expires_at.toISOString(),
   });
 
@@ -182,15 +184,35 @@ export function pairRoutes(deps: PairDeps) {
     return user;
   }
 
-  /**
-   * How someone appears in a reading: the avatar they sent, and where their photo is if that is their
-   * avatar. Only an account with an uploaded photo can appear as one.
-   */
-  const look = (avatar: unknown, user: User | null): [string | null, string | null] => {
+  /** How someone appears in a reading: the avatar they sent. Only an account with an uploaded photo can appear as one. */
+  const look = (avatar: unknown, user: User | null): string | null => {
     const id = cleanAvatar(avatar);
-    if (id !== "photo") return [id, null];
-    return user?.photo ? ["photo", user.photo] : [null, null];
+    return id === "photo" && !user?.photo ? null : id;
   };
+
+  /**
+   * Fills in where each person's photo is served. It is looked up every time and never stored with
+   * the reading, so a changed or removed photo shows the same everywhere at once.
+   */
+  async function withPhotos(db: pg.Pool, row: Row): Promise<Row> {
+    const inviter = row.inviter_avatar === "photo" ? row.inviter_user : null;
+    const friend = row.friend_avatar === "photo" ? row.friend_user : null;
+    row.inviter_photo = null;
+    row.friend_photo = null;
+    const ids = [inviter, friend].filter((id): id is string => id !== null);
+    if (!ids.length) return row;
+    const found = await db.query<{ id: string; avatar: string | null; has_photo: boolean; avatar_photo_version: number }>(
+      "SELECT id, avatar, (avatar_photo IS NOT NULL) AS has_photo, avatar_photo_version FROM users WHERE id = ANY($1::uuid[])",
+      [ids],
+    );
+    const path = (id: string | null) => {
+      const u = found.rows.find((r) => r.id === id);
+      return u ? photoPath(u.id, u.avatar, u.has_photo, u.avatar_photo_version) : null;
+    };
+    row.inviter_photo = path(inviter);
+    row.friend_photo = path(friend);
+    return row;
+  }
 
   const find = async (db: pg.Pool, code: string): Promise<Row | undefined> =>
     (await db.query<Row>("SELECT * FROM pair_readings WHERE code = $1", [code])).rows[0];
@@ -295,12 +317,12 @@ export function pairRoutes(deps: PairDeps) {
     }
     const deck = persona.deck ?? "tarot";
     const card = stored(deal(deck, 1)[0]);
-    const values = [body.psychicId, deck, theme, question, device, name, JSON.stringify(card), user?.id ?? null, invited?.id ?? null, invited?.name ?? null, ...look(body.avatar, user)];
+    const values = [body.psychicId, deck, theme, question, device, name, JSON.stringify(card), user?.id ?? null, invited?.id ?? null, invited?.name ?? null, look(body.avatar, user)];
     // A new code can collide with an existing one; try again with another.
     for (let tries = 0; tries < 5; tries++) {
       const inserted = await db.query<Row>(
-        `INSERT INTO pair_readings (id, code, psychic_id, deck, theme, question, inviter_device, inviter_name, inviter_card, inviter_user, invited_user, invited_name, inviter_avatar, inviter_photo, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now() + interval '${INVITE_DAYS} days')
+        `INSERT INTO pair_readings (id, code, psychic_id, deck, theme, question, inviter_device, inviter_name, inviter_card, inviter_user, invited_user, invited_name, inviter_avatar, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now() + interval '${INVITE_DAYS} days')
          ON CONFLICT (code) DO NOTHING RETURNING *`,
         [crypto.randomUUID(), newCode(), ...values],
       );
@@ -316,7 +338,7 @@ export function pairRoutes(deps: PairDeps) {
             },
           );
         }
-        return sendJSON(res, 201, full(inserted.rows[0], "inviter", req));
+        return sendJSON(res, 201, full(await withPhotos(db, inserted.rows[0]), "inviter", req));
       }
     }
     throw new Error("Could not find a free invite code.");
@@ -346,7 +368,7 @@ export function pairRoutes(deps: PairDeps) {
     const known = await optionalUser(db, req, res);
     if (known === undefined) return;
     const role = roleOf(row, device, known);
-    if (role === "friend") return sendJSON(res, 200, full(await retryIfNeeded(db, row), "friend", req));
+    if (role === "friend") return sendJSON(res, 200, full(await withPhotos(db, await retryIfNeeded(db, row)), "friend", req));
     if (role === "inviter") {
       return sendJSON(res, 409, { code: "own_invite", message: "This is your own invitation. Send it to a friend." });
     }
@@ -368,18 +390,18 @@ export function pairRoutes(deps: PairDeps) {
     const claimed = (
       await db.query<Row>(
         `UPDATE pair_readings
-         SET friend_device = $2, friend_name = $3, friend_card = $4, friend_user = $5, friend_avatar = $6, friend_photo = $7, status = 'reading',
+         SET friend_device = $2, friend_name = $3, friend_card = $4, friend_user = $5, friend_avatar = $6, status = 'reading',
              joined_at = now(), reading_started_at = now(), attempts = 1
          WHERE id = $1 AND status = 'waiting' AND friend_device IS NULL AND expires_at > now()
          RETURNING *`,
-        [row.id, device, name, JSON.stringify(stored(card)), user?.id ?? null, ...look(avatar, user)],
+        [row.id, device, name, JSON.stringify(stored(card)), user?.id ?? null, look(avatar, user)],
       )
     ).rows[0];
     // Two people joined at the same moment and the other one got there first.
     if (!claimed) return sendJSON(res, 409, { code: "taken", message: "Someone has already joined this reading." });
 
     void write(db, claimed);
-    sendJSON(res, 200, full(claimed, "friend", req));
+    sendJSON(res, 200, full(await withPhotos(db, claimed), "friend", req));
   }
 
   async function state(req: http.IncomingMessage, res: http.ServerResponse, code: string) {
@@ -393,15 +415,32 @@ export function pairRoutes(deps: PairDeps) {
     if (user === undefined) return;
     const role = roleOf(row, device, user);
     if (role) {
-      if (expired(row)) return sendJSON(res, 200, { ...full(row, role, req), status: "expired" });
-      return sendJSON(res, 200, full(await retryIfNeeded(db, row), role, req));
+      if (expired(row)) return sendJSON(res, 200, { ...full(await withPhotos(db, row), role, req), status: "expired" });
+      return sendJSON(res, 200, full(await withPhotos(db, await retryIfNeeded(db, row)), role, req));
     }
     if (expired(row)) return sendJSON(res, 410, { code: "expired", message: "This invitation has expired. Ask your friend for a new one." });
     if (row.status !== "waiting") return sendJSON(res, 409, { code: "taken", message: "Someone has already joined this reading." });
     if (row.invited_user && row.invited_user !== user?.id) {
       return sendJSON(res, 409, { code: "taken", message: "This invitation isn't open to you." });
     }
-    sendJSON(res, 200, preview(row));
+    sendJSON(res, 200, preview(await withPhotos(db, row)));
+  }
+
+  /** Withdraws an invitation nobody has joined yet. A reading two people share can't be deleted by one of them. */
+  async function withdraw(req: http.IncomingMessage, res: http.ServerResponse, code: string) {
+    const device = requireDevice(req, res);
+    if (!device) return;
+    const db = await deps.db();
+    const row = await find(db, code);
+    if (!row) return missing(req, res);
+    const user = await optionalUser(db, req, res);
+    if (user === undefined) return;
+    if (roleOf(row, device, user) !== "inviter") return missing(req, res);
+    const gone = await db.query("DELETE FROM pair_readings WHERE id = $1 AND status = 'waiting' AND friend_device IS NULL", [row.id]);
+    if (!gone.rowCount) {
+      return sendJSON(res, 409, { code: "joined", message: "Someone has already joined this reading, so it can't be withdrawn." });
+    }
+    sendJSON(res, 200, { ok: true });
   }
 
   function missing(req: http.IncomingMessage, res: http.ServerResponse) {
@@ -460,6 +499,7 @@ export function pairRoutes(deps: PairDeps) {
     }
     if (req.method === "POST" && match[2]) await join(req, res, code);
     else if (req.method === "GET" && !match[2]) await state(req, res, code);
+    else if (req.method === "DELETE" && !match[2]) await withdraw(req, res, code);
     else return false;
     return true;
   }

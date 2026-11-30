@@ -84,7 +84,7 @@ extension ReadingClient {
         }
     }
     struct SignedIn: Decodable {
-        struct User: Decodable { let id: String; let name: String; var avatar: String? = nil }
+        struct User: Decodable { let id: String; let name: String; var avatar: String? = nil; var photo: String? = nil }
         let token: String
         let user: User
     }
@@ -92,6 +92,12 @@ extension ReadingClient {
     func signIn(identityToken: String, nonce: String, authorizationCode: String?, name: String, psychicID: String, avatar: String?) async throws -> SignedIn {
         let body = SignInBody(identityToken: identityToken, nonce: nonce, authorizationCode: authorizationCode, name: name, psychicId: psychicID, avatar: avatar)
         return try JSONDecoder().decode(SignedIn.self, from: try await jsonCall("POST", "v1/auth/apple", body: body))
+    }
+
+    /// The signed-in account as the server has it.
+    func me() async throws -> SignedIn.User {
+        struct Answer: Decodable { let user: SignedIn.User }
+        return try JSONDecoder().decode(Answer.self, from: try await jsonCall("GET", "v1/me", body: nil as Nothing?)).user
     }
 
     /// Uploads a photo (a small JPEG) as the account's avatar.

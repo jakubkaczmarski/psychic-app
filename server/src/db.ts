@@ -130,9 +130,6 @@ ALTER TABLE pair_readings ADD COLUMN IF NOT EXISTS friend_avatar text;
 -- users.avatar is 'photo' while it is in use. The version changes with every upload, so copies can be cached.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_photo bytea;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_photo_version integer NOT NULL DEFAULT 0;
--- Where to fetch each person's photo, as it was when they started or joined the reading.
-ALTER TABLE pair_readings ADD COLUMN IF NOT EXISTS inviter_photo text;
-ALTER TABLE pair_readings ADD COLUMN IF NOT EXISTS friend_photo text;
 `;
 
 export interface Store {

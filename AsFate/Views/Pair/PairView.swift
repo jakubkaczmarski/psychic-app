@@ -115,7 +115,7 @@ struct PairView: View {
                 if !app.path.isEmpty { app.path.removeLast() }
             }
         } message: {
-            Text(pair.other == nil ? "The invitation stops working for you, and can't be brought back."
+            Text(pair.other == nil ? "The invitation is withdrawn and can't be brought back."
                  : "\(pair.other?.name ?? "Your friend") keeps their copy.")
         }
         .reportDialog("Report \(pair.other?.name ?? "this person")?", isPresented: $showReport) { reason in

@@ -139,7 +139,7 @@ Two friends each draw a card, at different times, and the psychic reads the pair
   - **Your own photo,** chosen from the photo library with the system picker (which needs no permission prompt and hands over only the picture you pick). The app crops it to a centred square and shrinks it to 256 pixels before it leaves the phone; re-encoding also drops the original's metadata, including where it was taken. It needs an account. Before you have one it waits on the phone and is sent when you sign in.
   - **Your initial** in gold on midnight blue, when you've picked nothing.
 - You pick on the sign-in sheet when creating an account, on the start and join screens, and under **Settings → You**. Signing in to an account that already has a tarot avatar brings it back.
-- The server stores the chosen id with each reading and on the account. A photo is stored on the account and removed as soon as you pick something else or delete the account; readings keep only the address it was served from.
+- The server stores the chosen id with each reading and on the account. A photo is stored on the account and removed as soon as you pick something else or delete the account. A reading never stores where a photo is served: it is looked up each time the reading is sent, so a changed or removed photo shows the same everywhere at once. Signing in on a phone that doesn't have the account's photo downloads it.
 - Without Fate+, one reading for two can be started per week (checked on the phone, like the daily messages). Joining a friend's reading is always free.
 - It needs the live server with a database; in demo mode the start screen says so.
 - Starting or joining asks you to sign in first (see Accounts).
@@ -217,6 +217,7 @@ Screens say "For entertainment only" without labelling the psychics as AI, for a
 
 | `POST /v1/pairs` | Starts a reading for two. Takes `{ psychicId, userName, theme, question?, avatar?, friendId? }` (`theme` is `friendship`, `love` or `question`), draws the inviter's card and returns the pair with its invite `code` and `link` |
 | `POST /v1/pairs/<code>/join` | Takes `{ userName, avatar? }`, draws the friend's card and starts the reading. Only one friend can join |
+| `DELETE /v1/pairs/<code>` | Withdraws an invitation nobody has joined. Only the person who made it can; a reading two people share can't be deleted by one of them |
 | `GET /v1/pairs/<code>` | Where the pair stands: `waiting`, `reading`, `done`, `failed` or `expired`, with both cards and the reading for the two people in it. Someone yet to join sees only who invited them |
 | `POST /v1/auth/apple` | Sign in with Apple. Takes `{ identityToken, nonce, authorizationCode?, name?, psychicId? }` and returns `{ token, user }`. The token goes in `Authorization: Bearer …` on later requests |
 | `GET /v1/me`, `PATCH /v1/me` | The signed-in account; change its name, psychic or avatar |

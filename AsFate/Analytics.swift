@@ -55,6 +55,9 @@ enum Analytics {
         case pairJoined = "Pair.joined"
         /// The psychic's reading of the two cards arrived on this phone.
         case pairCompleted = "Pair.completed"
+        // Accounts
+        case signedIn = "Account.signedIn"
+        case accountDeleted = "Account.deleted"
         // Daily habits and retention
         case activeDay = "App.activeDay"
         case dailyCardRevealed = "Daily.cardRevealed"

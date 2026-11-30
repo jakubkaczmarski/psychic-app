@@ -30,6 +30,7 @@ struct AsFateApp: App {
                 app.syncPhotos()
                 // A friend may have drawn their card while the app was closed.
                 app.refreshOpenPairs()
+                app.checkAppleCredential()
                 Analytics.appBecameActive()
             }
         }

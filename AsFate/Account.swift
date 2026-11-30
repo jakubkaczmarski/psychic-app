@@ -1,0 +1,88 @@
+import AuthenticationServices
+import CryptoKit
+import Foundation
+import Security
+
+// Accounts: Sign in with Apple is the only way in. An account is needed to read with a friend,
+// and for nothing else; solo readings and onboarding never ask for one.
+
+/// The signed-in person as this phone knows them. The session token itself lives in the Keychain.
+struct Account: Codable, Equatable {
+    let id: String
+    var name: String
+    /// Apple's id for the person, used to notice when they revoke the app in their Apple Account settings.
+    let appleUserID: String
+}
+
+/// The session token, kept in the Keychain so it isn't in backups of the app's settings.
+enum SessionStore {
+    private static let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "com.jakubkaczmarski.asfate.session",
+        kSecAttrAccount as String: "session",
+    ]
+
+    static func load() -> String? {
+        var request = query
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func save(_ token: String) {
+        SecItemDelete(query as CFDictionary)
+        var item = query
+        item[kSecValueData as String] = Data(token.utf8)
+        // Readable after the first unlock, so a check made while the phone is locked still works.
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(item as CFDictionary, nil)
+    }
+
+    static func clear() {
+        SecItemDelete(query as CFDictionary)
+    }
+}
+
+/// The random value that ties one sign-in attempt to one identity token.
+/// Apple is given its SHA-256; the server is given the value itself and compares.
+struct SignInNonce {
+    let raw: String
+    var hashed: String { SHA256.hash(data: Data(raw.utf8)).map { String(format: "%02x", $0) }.joined() }
+
+    init() {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        raw = Data(bytes).base64EncodedString()
+    }
+}
+
+extension ReadingClient {
+    private struct SignInBody: Encodable {
+        let identityToken: String
+        let nonce: String
+        let authorizationCode: String?
+        let name: String
+        let psychicId: String
+    }
+    private struct Nothing: Encodable {}
+    struct SignedIn: Decodable {
+        struct User: Decodable { let id: String; let name: String }
+        let token: String
+        let user: User
+    }
+
+    func signIn(identityToken: String, nonce: String, authorizationCode: String?, name: String, psychicID: String) async throws -> SignedIn {
+        let body = SignInBody(identityToken: identityToken, nonce: nonce, authorizationCode: authorizationCode, name: name, psychicId: psychicID)
+        return try JSONDecoder().decode(SignedIn.self, from: try await jsonCall("POST", "v1/auth/apple", body: body))
+    }
+
+    func signOut() async throws {
+        _ = try await jsonCall("POST", "v1/auth/signout", body: nil as Nothing?)
+    }
+
+    func deleteAccount() async throws {
+        _ = try await jsonCall("DELETE", "v1/account", body: nil as Nothing?)
+    }
+}

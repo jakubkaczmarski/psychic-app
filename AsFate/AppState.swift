@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 
 enum Route: Hashable {
@@ -32,6 +33,17 @@ final class AppState: ObservableObject {
     @Published var threads: [String: [ChatMessage]] { didSet { saveThreads() } }
     /// Readings for two this phone started or joined, newest first.
     @Published private(set) var pairReadings: [PairReading] { didSet { savePairReadings() } }
+    /// The signed-in account, if any. Only readings for two need one.
+    @Published private(set) var account: Account? {
+        didSet {
+            if let account, let data = try? JSONEncoder().encode(account) { defaults.set(data, forKey: "account") }
+            else { defaults.removeObject(forKey: "account") }
+        }
+    }
+    #if DEBUG
+    /// Debug builds can read with a friend without signing in, since the simulator has no Apple Account.
+    @Published var debugSkipSignIn = false
+    #endif
     /// An invite link opened before onboarding was finished; opened once it is.
     @Published var pendingPairCode: String?
     @Published var answeringFor: String?
@@ -75,7 +87,7 @@ final class AppState: ObservableObject {
     private var client: ReadingClient? {
         let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let url = URL(string: trimmed), url.scheme != nil else { return nil }
-        return ReadingClient(baseURL: url, deviceID: deviceID)
+        return ReadingClient(baseURL: url, deviceID: deviceID, sessionToken: account == nil ? nil : SessionStore.load())
     }
 
     init() {
@@ -93,6 +105,13 @@ final class AppState: ObservableObject {
             pairReadings = saved
         } else {
             pairReadings = []
+        }
+        if let data = defaults.data(forKey: "account"), let saved = try? JSONDecoder().decode(Account.self, from: data) {
+            account = saved
+        } else {
+            account = nil
+            // The Keychain outlives a deleted app; a token with no account beside it is from an earlier install.
+            SessionStore.clear()
         }
         serverURL = defaults.string(forKey: "serverURL") ?? ReadingClient.defaultServerURL
         if let saved = defaults.string(forKey: "deviceID") {
@@ -304,6 +323,69 @@ final class AppState: ObservableObject {
         pairReadings = []
     }
 
+    // MARK: Account
+
+    /// Starting or joining a reading for two needs an account.
+    var canReadWithFriends: Bool {
+        #if DEBUG
+        if debugSkipSignIn { return true }
+        #endif
+        return account != nil
+    }
+
+    /// Finishes Sign in with Apple: hands Apple's identity token to the server and keeps the session it returns.
+    func signIn(with credential: ASAuthorizationAppleIDCredential, nonce: SignInNonce) async throws {
+        guard let tokenData = credential.identityToken, let identityToken = String(data: tokenData, encoding: .utf8) else {
+            throw ReadingClient.ServerError(message: "Apple didn't return a sign-in. Try again.")
+        }
+        let code = credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) }
+        let name = userName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let signedIn = try await pairClient().signIn(identityToken: identityToken, nonce: nonce.raw, authorizationCode: code,
+                                                     name: name, psychicID: matchedPsychicID)
+        SessionStore.save(signedIn.token)
+        account = Account(id: signedIn.user.id, name: signedIn.user.name, appleUserID: credential.user)
+        Analytics.track(.signedIn)
+    }
+
+    /// Signs out on this phone. Readings for two already saved here stay.
+    func signOut() {
+        let client = self.client
+        forgetAccount()
+        Task { try? await client?.signOut() }
+    }
+
+    /// Deletes the account on the server, with its readings for two, and signs out here.
+    func deleteAccount() async throws {
+        try await pairClient().deleteAccount()
+        forgetAccount()
+        pairReadings = []
+        Analytics.track(.accountDeleted)
+    }
+
+    /// Signs out here if Apple says the person has stopped using their Apple Account with this app.
+    func checkAppleCredential() {
+        guard let account else { return }
+        ASAuthorizationAppleIDProvider().getCredentialState(forUserID: account.appleUserID) { state, _ in
+            guard state == .revoked else { return }
+            Task { @MainActor in self.forgetAccount() }
+        }
+    }
+
+    private func forgetAccount() {
+        SessionStore.clear()
+        account = nil
+    }
+
+    /// Runs a server call; if the server says the session is over, signs out here so the next step asks again.
+    private func withSession<T>(_ call: () async throws -> T) async throws -> T {
+        do {
+            return try await call()
+        } catch let error as ReadingClient.ServerError where error.code == "signed_out" || error.code == "sign_in_required" {
+            forgetAccount()
+            throw error
+        }
+    }
+
     // MARK: Readings for two
 
     /// Readings for two a week without Fate+. Joining a friend's reading never counts.
@@ -333,7 +415,8 @@ final class AppState: ObservableObject {
 
     /// Starts a reading for two with your psychic: draws your card and makes the invite.
     func startPair(name: String, theme: PairTheme, question: String) async throws -> PairReading {
-        let pair = try await pairClient().startPair(psychicID: matchedPsychicID, userName: name, theme: theme, question: question)
+        let client = try pairClient()
+        let pair = try await withSession { try await client.startPair(psychicID: matchedPsychicID, userName: name, theme: theme, question: question) }
         if !isPlus { defaults.set(Date().timeIntervalSince1970, forKey: "pairFreeStart") }
         keep(pair)
         Analytics.track(.pairStarted, ["theme": theme.rawValue, "psychic": pair.psychicId])
@@ -342,14 +425,16 @@ final class AppState: ObservableObject {
 
     /// What an invite code leads to. A reading this phone is already part of is saved on the way.
     func lookUpPair(code: String) async throws -> PairLookup {
-        let found = try await pairClient().pair(code: code)
+        let client = try pairClient()
+        let found = try await withSession { try await client.pair(code: code) }
         if case .mine(let pair) = found { keep(pair) }
         return found
     }
 
     /// Joins a friend's reading: draws your card, and the psychic starts on the pair.
     func joinPair(code: String, name: String) async throws -> PairReading {
-        let pair = try await pairClient().joinPair(code: code, userName: name)
+        let client = try pairClient()
+        let pair = try await withSession { try await client.joinPair(code: code, userName: name) }
         keep(pair)
         Analytics.track(.pairJoined, ["theme": pair.theme.rawValue, "psychic": pair.psychicId])
         return pair

@@ -12,6 +12,10 @@ struct SettingsView: View {
     @State private var manageSubscription = false
     @State private var restoring = false
     @State private var restoreMessage: String?
+    @State private var showSignIn = false
+    @State private var confirmDeleteAccount = false
+    @State private var deletingAccount = false
+    @State private var accountProblem: String?
 
     private var status: (icon: String, color: Color, text: String) {
         if !app.isLive { return ("wand.and.stars", Theme.gold, "Demo mode: replies are pre-written") }
@@ -65,6 +69,26 @@ struct SettingsView: View {
                         Text("Not set").tag("")
                         ForEach(Catalog.signs) { Text($0.name).tag($0.name) }
                     }
+                }
+
+                Section {
+                    if app.account != nil {
+                        Label("Signed in with Apple", systemImage: "person.crop.circle.badge.checkmark")
+                        Button("Sign out") { app.signOut() }
+                        Button(deletingAccount ? "Deleting…" : "Delete account", role: .destructive) { confirmDeleteAccount = true }
+                            .disabled(deletingAccount)
+                            .confirmationDialog("Delete your account?", isPresented: $confirmDeleteAccount, titleVisibility: .visible) {
+                                Button("Delete account", role: .destructive) { deleteAccount() }
+                            } message: {
+                                Text("Your account and every reading for two you took part in are removed from our server and from this phone, for you and for the friends you read with. Your own chats stay on this phone. This can't be undone.")
+                            }
+                    } else {
+                        Button("Sign in with Apple") { showSignIn = true }
+                    }
+                } header: {
+                    Text("Account")
+                } footer: {
+                    Text(accountProblem ?? "An account is only needed to read with a friend. It holds your first name and an ID from Apple.")
                 }
 
                 Section {
@@ -152,12 +176,26 @@ struct SettingsView: View {
             } message: {
                 Text(restoreMessage ?? "")
             }
+            .sheet(isPresented: $showSignIn) { SignInSheet() }
             .sheet(isPresented: $showPaywall) {
                 PaywallView(psychic: app.matchedPsychic, goal: app.onboardingGoal,
                             name: app.userName.trimmingCharacters(in: .whitespaces), source: "settings") { showPaywall = false }
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private func deleteAccount() {
+        accountProblem = nil
+        deletingAccount = true
+        Task {
+            do {
+                try await app.deleteAccount()
+            } catch {
+                accountProblem = "The account couldn't be deleted: \(error.localizedDescription)"
+            }
+            deletingAccount = false
+        }
     }
 
     private func restore() async {

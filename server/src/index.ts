@@ -4,6 +4,8 @@ import {
   STAR_SIGNS, getPsychic, pairPrompt, personaPrompt, personaStatus, psychicListing, psychicPhoto, readerPrompt, startPersonaSync,
 } from "./psychics.ts";
 import { type Spread, SPREADS, drawSpread, isSpread, openSpread, pairNote, publicCard, spreadNote } from "./cards.ts";
+import { accountRoutes } from "./accounts.ts";
+import { apple } from "./apple.ts";
 import { openStore } from "./db.ts";
 import { type PairInput, pairRoutes } from "./pairs.ts";
 import { allow, clientIP, readJSON, requireDevice, sendJSON } from "./util.ts";
@@ -22,6 +24,16 @@ const DATABASE_URL = process.env.DATABASE_URL ?? "";
 const PUBLIC_URL = process.env.PUBLIC_URL ?? "";
 // The app's App Store page, offered on the invite page to people who don't have the app yet.
 const APP_STORE_URL = /^https:\/\//.test(process.env.APP_STORE_URL ?? "") ? process.env.APP_STORE_URL! : "";
+
+// Sign in with Apple. The bundle id is the audience of the identity tokens the app sends.
+const APPLE_BUNDLE_ID = process.env.APPLE_BUNDLE_ID ?? "com.jakubkaczmarski.asfate";
+// Optional: a Sign in with Apple key, so the sign-in can be revoked at Apple when an account is deleted.
+const APPLE_TEAM_ID = process.env.APPLE_TEAM_ID ?? "";
+const APPLE_KEY_ID = process.env.APPLE_KEY_ID ?? "";
+// The .p8 file's contents; "\n" is accepted in place of line breaks so it fits in one variable.
+const APPLE_PRIVATE_KEY = (process.env.APPLE_PRIVATE_KEY ?? "").replace(/\\n/g, "\n");
+// Set to 1 once the app with sign-in is out: starting or joining a reading for two then needs an account.
+const PAIRS_REQUIRE_ACCOUNT = process.env.PAIRS_REQUIRE_ACCOUNT === "1";
 
 const MAX_TURNS = 40;
 const MAX_CHARS = 2000;
@@ -247,9 +259,17 @@ async function writePairReading(input: PairInput): Promise<string> {
 
 const store = DATABASE_URL ? openStore(DATABASE_URL) : null;
 const pairs = store
-  ? pairRoutes({ db: store.ready, generate: writePairReading, publicURL: PUBLIC_URL, appStoreURL: APP_STORE_URL })
+  ? pairRoutes({
+      db: store.ready, generate: writePairReading, publicURL: PUBLIC_URL, appStoreURL: APP_STORE_URL,
+      requireAccount: PAIRS_REQUIRE_ACCOUNT,
+    })
   : null;
-if (!store) console.warn("DATABASE_URL is not set: readings for two are switched off.");
+const signIn = apple({ bundleId: APPLE_BUNDLE_ID, teamId: APPLE_TEAM_ID, keyId: APPLE_KEY_ID, privateKey: APPLE_PRIVATE_KEY });
+const accounts = store ? accountRoutes({ db: store.ready, apple: signIn }) : null;
+if (!store) console.warn("DATABASE_URL is not set: readings for two and accounts are switched off.");
+else if (!signIn.canRevoke) {
+  console.warn("APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY are not all set: deleting an account won't revoke its sign-in at Apple.");
+}
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
@@ -283,6 +303,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/v1/reading") {
       return await handleReading(req, res);
+    }
+    if (url.pathname.startsWith("/v1/auth/") || url.pathname === "/v1/me" || url.pathname === "/v1/account") {
+      if (!accounts) return sendJSON(res, 503, { code: "accounts_unavailable", message: "Signing in isn't available right now." });
+      if (await accounts.handle(req, res, url)) return;
     }
     if (url.pathname.startsWith("/v1/pairs") || url.pathname.startsWith("/r/")) {
       if (!pairs) return sendJSON(res, 503, { code: "pairs_unavailable", message: "Readings for two aren't available right now." });

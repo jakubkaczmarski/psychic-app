@@ -1,0 +1,366 @@
+// Readings for two: one person starts a reading and draws a card, a friend joins with a code and draws
+// theirs, and the psychic reads the pair. The reading is written once and stored, so both see the same text.
+//
+//   POST /v1/pairs              start one             → the pair, with the invite code and link
+//   POST /v1/pairs/:code/join   join as the friend    → the pair
+//   GET  /v1/pairs/:code        where it stands       → the pair (a short preview for someone yet to join)
+//   GET  /r/:code               the page an invite link opens in a browser
+
+import crypto from "node:crypto";
+import http from "node:http";
+import type pg from "pg";
+import { type DeckId, type DrawnCard, deal, findCard, isDeck, publicCard } from "./cards.ts";
+import { invitePage } from "./invite.ts";
+import { type PairTheme, getPsychic } from "./psychics.ts";
+import { allow, clientIP, readJSON, requireDevice, sendJSON } from "./util.ts";
+
+/** What the psychic needs to write the reading. */
+export interface PairInput {
+  psychicId: string;
+  deck: DeckId;
+  theme: PairTheme;
+  question: string;
+  inviter: { name: string; card: DrawnCard };
+  friend: { name: string; card: DrawnCard };
+}
+
+export interface PairDeps {
+  db: () => Promise<pg.Pool>;
+  /** Writes the reading. Throws if it can't; the reading is then retried when a participant next asks. */
+  generate: (input: PairInput) => Promise<string>;
+  /** Where invite links point, e.g. https://example.com. Empty: use the host the request came to. */
+  publicURL?: string;
+  /** Shown on the invite page for people who don't have the app. */
+  appStoreURL?: string;
+  /** Seconds before the first retry of a failed reading (doubling after that). Tests set 0. */
+  retryBaseSeconds?: number;
+}
+
+// No I, L, O, 0 or 1: codes get read aloud and typed by hand.
+const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const CODE_LENGTH = 6;
+const CODE = new RegExp(`^[${ALPHABET}]{${CODE_LENGTH}}$`);
+
+const THEMES = new Set<PairTheme>(["friendship", "love", "question"]);
+const MAX_NAME = 40;
+const MAX_QUESTION = 300;
+const INVITE_DAYS = 7;
+/** Pair readings one device may start per rolling 24 hours. */
+const STARTS_PER_DAY = 10;
+/** Wrong codes one IP may try per rolling 24 hours, so codes can't be guessed. */
+const MISSES_PER_DAY = 30;
+/** Tries at writing one reading before it stays failed. With the waits between them, that is about 40 minutes. */
+const MAX_ATTEMPTS = 8;
+/** A failed try is repeated after this many seconds, doubling each time, so a short outage doesn't use them all up. */
+const RETRY_BASE_SECONDS = 10;
+/** A reading still being written after this long is taken to be lost (the server restarted) and written again. */
+const STALE = "3 minutes";
+
+interface StoredCard {
+  name: string;
+  reversed: boolean;
+}
+
+interface Row {
+  id: string;
+  code: string;
+  psychic_id: string;
+  deck: string;
+  theme: PairTheme;
+  question: string;
+  inviter_device: string;
+  inviter_name: string;
+  inviter_card: StoredCard;
+  friend_device: string | null;
+  friend_name: string | null;
+  friend_card: StoredCard | null;
+  status: "waiting" | "reading" | "done" | "failed";
+  reading_text: string | null;
+  attempts: number;
+  created_at: Date;
+  expires_at: Date;
+}
+
+function newCode(): string {
+  let code = "";
+  for (let i = 0; i < CODE_LENGTH; i++) code += ALPHABET[crypto.randomInt(ALPHABET.length)];
+  return code;
+}
+
+/** A first name as typed: one line, no control characters, at most 40 characters. */
+function cleanName(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
+}
+
+const stored = (d: DrawnCard): StoredCard => ({ name: d.card.name, reversed: d.reversed });
+
+function drawn(deck: DeckId, c: StoredCard): DrawnCard {
+  const card = findCard(deck, c.name);
+  if (!card) throw new Error(`Stored card "${c.name}" is not in the ${deck} deck.`);
+  return { card, reversed: c.reversed };
+}
+
+const deckOf = (row: Row): DeckId => (isDeck(row.deck) ? row.deck : "tarot");
+const expired = (row: Row) => row.status === "waiting" && row.expires_at.getTime() <= Date.now();
+
+export function pairRoutes(deps: PairDeps) {
+  const linkBase = (req: http.IncomingMessage) => {
+    if (deps.publicURL) return deps.publicURL.replace(/\/+$/, "");
+    const proto = String(req.headers["x-forwarded-proto"] ?? "http").split(",")[0].trim() === "https" ? "https" : "http";
+    return `${proto}://${req.headers.host ?? "localhost"}`;
+  };
+
+  /** What a participant sees. */
+  const full = (row: Row, role: "inviter" | "friend", req: http.IncomingMessage) => {
+    const deck = deckOf(row);
+    // A failed attempt is tried again when either of them next asks, so the app keeps waiting
+    // until the attempts run out.
+    const status = row.status === "failed" && row.attempts < MAX_ATTEMPTS ? "reading" : row.status;
+    return {
+      id: row.id,
+      code: row.code,
+      link: `${linkBase(req)}/r/${row.code}`,
+      role,
+      status,
+      psychicId: row.psychic_id,
+      deck,
+      theme: row.theme,
+      question: row.question,
+      inviter: { name: row.inviter_name, card: publicCard(drawn(deck, row.inviter_card), row.inviter_name) },
+      friend: row.friend_card
+        ? { name: row.friend_name ?? "", card: publicCard(drawn(deck, row.friend_card), row.friend_name ?? "") }
+        : null,
+      reading: row.reading_text,
+      createdAt: row.created_at.toISOString(),
+      expiresAt: row.expires_at.toISOString(),
+    };
+  };
+
+  /** What someone holding the code sees before they join: enough to decide, no cards. */
+  const preview = (row: Row) => ({
+    code: row.code,
+    role: "guest",
+    status: row.status,
+    psychicId: row.psychic_id,
+    theme: row.theme,
+    question: row.question,
+    inviter: { name: row.inviter_name },
+    expiresAt: row.expires_at.toISOString(),
+  });
+
+  const find = async (db: pg.Pool, code: string): Promise<Row | undefined> =>
+    (await db.query<Row>("SELECT * FROM pair_readings WHERE code = $1", [code])).rows[0];
+
+  /** Writes the reading for a pair whose row is already marked as being read, and stores it. */
+  async function write(db: pg.Pool, row: Row) {
+    try {
+      if (!row.friend_card || !row.friend_name) throw new Error("no second card");
+      const deck = deckOf(row);
+      const text = (
+        await deps.generate({
+          psychicId: row.psychic_id,
+          deck,
+          theme: row.theme,
+          question: row.question,
+          inviter: { name: row.inviter_name, card: drawn(deck, row.inviter_card) },
+          friend: { name: row.friend_name, card: drawn(deck, row.friend_card) },
+        })
+      ).trim();
+      if (!text) throw new Error("empty reading");
+      // Only the first text to arrive is kept, so two attempts can never leave the friends with different readings.
+      await db.query(
+        "UPDATE pair_readings SET status = 'done', reading_text = $2, completed_at = now() WHERE id = $1 AND reading_text IS NULL",
+        [row.id, text],
+      );
+    } catch (err) {
+      console.error(`Pair reading ${row.code} failed:`, err instanceof Error ? err.message : err);
+      await db
+        .query("UPDATE pair_readings SET status = 'failed' WHERE id = $1 AND status = 'reading' AND reading_text IS NULL", [row.id])
+        .catch(() => {});
+    }
+  }
+
+  /** Starts another attempt if the last one failed or was lost. At most one caller wins the claim. */
+  async function retryIfNeeded(db: pg.Pool, row: Row): Promise<Row> {
+    if (row.reading_text !== null || (row.status !== "failed" && row.status !== "reading")) return row;
+    const claimed = (
+      await db.query<Row>(
+        `UPDATE pair_readings SET status = 'reading', reading_started_at = now(), attempts = attempts + 1
+         WHERE id = $1 AND reading_text IS NULL AND attempts < $2
+           AND ((status = 'failed' AND reading_started_at <= now() - make_interval(secs => $3 * power(2, attempts - 1)))
+             OR (status = 'reading' AND reading_started_at < now() - interval '${STALE}'))
+         RETURNING *`,
+        [row.id, MAX_ATTEMPTS, deps.retryBaseSeconds ?? RETRY_BASE_SECONDS],
+      )
+    ).rows[0];
+    if (!claimed) return row;
+    void write(db, claimed);
+    return claimed;
+  }
+
+  async function start(req: http.IncomingMessage, res: http.ServerResponse) {
+    const device = requireDevice(req, res);
+    if (!device) return;
+
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await readJSON(req);
+      if (!parsed || typeof parsed !== "object") throw new Error("not an object");
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return sendJSON(res, 400, { code: "bad_request", message: "Body must be a JSON object under 200 KB." });
+    }
+
+    const persona = typeof body.psychicId === "string" ? getPsychic(body.psychicId) : undefined;
+    if (!persona) return sendJSON(res, 400, { code: "bad_request", message: "Unknown psychic." });
+    const name = cleanName(body.userName);
+    if (!name) return sendJSON(res, 400, { code: "bad_request", message: "Your first name is needed for a reading for two." });
+    const theme = body.theme as PairTheme;
+    if (!THEMES.has(theme)) return sendJSON(res, 400, { code: "bad_request", message: "theme must be friendship, love or question." });
+    const question = typeof body.question === "string" ? body.question.replace(/\s+/g, " ").trim().slice(0, MAX_QUESTION) : "";
+    if (theme === "question" && !question) return sendJSON(res, 400, { code: "bad_request", message: "Write the question you share." });
+
+    if (!allow(`pair:${device}`, STARTS_PER_DAY)) {
+      return sendJSON(res, 429, { code: "daily_limit", message: "That's enough invitations for one day. Come back tomorrow." });
+    }
+
+    const db = await deps.db();
+    const deck = persona.deck ?? "tarot";
+    const card = stored(deal(deck, 1)[0]);
+    const values = [body.psychicId, deck, theme, question, device, name, JSON.stringify(card)];
+    // A new code can collide with an existing one; try again with another.
+    for (let tries = 0; tries < 5; tries++) {
+      const inserted = await db.query<Row>(
+        `INSERT INTO pair_readings (id, code, psychic_id, deck, theme, question, inviter_device, inviter_name, inviter_card, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + interval '${INVITE_DAYS} days')
+         ON CONFLICT (code) DO NOTHING RETURNING *`,
+        [crypto.randomUUID(), newCode(), ...values],
+      );
+      if (inserted.rows[0]) return sendJSON(res, 201, full(inserted.rows[0], "inviter", req));
+    }
+    throw new Error("Could not find a free invite code.");
+  }
+
+  async function join(req: http.IncomingMessage, res: http.ServerResponse, code: string) {
+    const device = requireDevice(req, res);
+    if (!device) return;
+
+    let name = "";
+    try {
+      const parsed = await readJSON(req);
+      if (parsed && typeof parsed === "object") name = cleanName((parsed as Record<string, unknown>).userName);
+    } catch {
+      return sendJSON(res, 400, { code: "bad_request", message: "Body must be valid JSON under 200 KB." });
+    }
+    if (!name) return sendJSON(res, 400, { code: "bad_request", message: "Your first name is needed for a reading for two." });
+
+    const db = await deps.db();
+    const row = await find(db, code);
+    if (!row) return missing(req, res);
+    if (row.friend_device === device) return sendJSON(res, 200, full(await retryIfNeeded(db, row), "friend", req));
+    if (row.inviter_device === device) {
+      return sendJSON(res, 409, { code: "own_invite", message: "This is your own invitation. Send it to a friend." });
+    }
+    if (expired(row)) return sendJSON(res, 410, { code: "expired", message: "This invitation has expired. Ask your friend for a new one." });
+    if (row.status !== "waiting") return sendJSON(res, 409, { code: "taken", message: "Someone has already joined this reading." });
+
+    // The friend draws from what is left of the deck: never the card the inviter holds.
+    const deck = deckOf(row);
+    const card = deal(deck, 2).find((d) => d.card.name !== row.inviter_card.name)!;
+    const claimed = (
+      await db.query<Row>(
+        `UPDATE pair_readings
+         SET friend_device = $2, friend_name = $3, friend_card = $4, status = 'reading',
+             joined_at = now(), reading_started_at = now(), attempts = 1
+         WHERE id = $1 AND status = 'waiting' AND friend_device IS NULL AND expires_at > now()
+         RETURNING *`,
+        [row.id, device, name, JSON.stringify(stored(card))],
+      )
+    ).rows[0];
+    // Two people joined at the same moment and the other one got there first.
+    if (!claimed) return sendJSON(res, 409, { code: "taken", message: "Someone has already joined this reading." });
+
+    void write(db, claimed);
+    sendJSON(res, 200, full(claimed, "friend", req));
+  }
+
+  async function state(req: http.IncomingMessage, res: http.ServerResponse, code: string) {
+    const device = requireDevice(req, res);
+    if (!device) return;
+    const db = await deps.db();
+    const row = await find(db, code);
+    if (!row) return missing(req, res);
+
+    const role = row.inviter_device === device ? "inviter" : row.friend_device === device ? "friend" : null;
+    if (role) {
+      if (expired(row)) return sendJSON(res, 200, { ...full(row, role, req), status: "expired" });
+      return sendJSON(res, 200, full(await retryIfNeeded(db, row), role, req));
+    }
+    if (expired(row)) return sendJSON(res, 410, { code: "expired", message: "This invitation has expired. Ask your friend for a new one." });
+    if (row.status !== "waiting") return sendJSON(res, 409, { code: "taken", message: "Someone has already joined this reading." });
+    sendJSON(res, 200, preview(row));
+  }
+
+  function missing(req: http.IncomingMessage, res: http.ServerResponse) {
+    if (!allow(`pairmiss:${clientIP(req)}`, MISSES_PER_DAY)) {
+      return sendJSON(res, 429, { code: "daily_limit", message: "Too many wrong codes. Try again tomorrow." });
+    }
+    sendJSON(res, 404, { code: "not_found", message: "No reading with that code. Check it and try again." });
+  }
+
+  async function page(req: http.IncomingMessage, res: http.ServerResponse, code: string | null) {
+    let inviter: string | null = null;
+    if (code && allow(`pairpage:${clientIP(req)}`, 300)) {
+      const row = await deps.db().then((db) => find(db, code)).catch(() => undefined);
+      if (row && row.status === "waiting" && !expired(row)) inviter = row.inviter_name;
+    }
+    const html = invitePage({ code: inviter ? code : null, inviter, appStoreURL: deps.appStoreURL ?? "" });
+    res.writeHead(inviter ? 200 : 404, {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+    });
+    res.end(html);
+  }
+
+  /** Removes invitations nobody joined, a day after they expire. */
+  async function prune() {
+    try {
+      const db = await deps.db();
+      await db.query("DELETE FROM pair_readings WHERE status = 'waiting' AND expires_at < now() - interval '1 day'");
+    } catch (err) {
+      console.error("Could not prune expired invitations:", err instanceof Error ? err.message : err);
+    }
+  }
+
+  /** Answers the request if it is one of the routes above; returns false if it isn't. */
+  async function handle(req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<boolean> {
+    const pageMatch = url.pathname.match(/^\/r\/([^/]{1,32})$/);
+    if (req.method === "GET" && pageMatch) {
+      const code = pageMatch[1].toUpperCase();
+      await page(req, res, CODE.test(code) ? code : null);
+      return true;
+    }
+    if (url.pathname === "/v1/pairs") {
+      if (req.method !== "POST") return false;
+      await start(req, res);
+      return true;
+    }
+    const match = url.pathname.match(/^\/v1\/pairs\/([^/]{1,32})(\/join)?$/);
+    if (!match) return false;
+    const code = match[1].toUpperCase();
+    if (!CODE.test(code)) {
+      missing(req, res);
+      return true;
+    }
+    if (req.method === "POST" && match[2]) await join(req, res, code);
+    else if (req.method === "GET" && !match[2]) await state(req, res, code);
+    else return false;
+    return true;
+  }
+
+  return { handle, prune };
+}

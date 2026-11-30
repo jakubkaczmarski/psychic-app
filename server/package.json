@@ -5,14 +5,17 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/index.ts",
     "dev": "node --env-file-if-exists=.env --watch-path=src --watch-path=psychics src/index.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/*.test.ts\""
   },
   "type": "module",
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.7.0"
+    "@anthropic-ai/sdk": "^1.7.0",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "@types/pg": "^8.23.1",
     "typescript": "^7.0.2"
   },
   "private": true,

@@ -4,6 +4,12 @@ enum Route: Hashable {
     case profile(String)
     case chat(String)
     case readings
+    /// Start a reading for two.
+    case pairStart
+    /// Join one with an invite code.
+    case pairJoin(String)
+    /// A reading for two this phone is part of, by id.
+    case pair(String)
 }
 
 @MainActor
@@ -24,6 +30,10 @@ final class AppState: ObservableObject {
     @Published var sign: String? { didSet { defaults.set(sign, forKey: "sign") } }
     @Published var onboarded: Bool { didSet { defaults.set(onboarded, forKey: "onboarded") } }
     @Published var threads: [String: [ChatMessage]] { didSet { saveThreads() } }
+    /// Readings for two this phone started or joined, newest first.
+    @Published private(set) var pairReadings: [PairReading] { didSet { savePairReadings() } }
+    /// An invite link opened before onboarding was finished; opened once it is.
+    @Published var pendingPairCode: String?
     @Published var answeringFor: String?
     /// The psychic currently shown as typing.
     @Published var typingFor: String?
@@ -77,6 +87,12 @@ final class AppState: ObservableObject {
             threads = saved
         } else {
             threads = [:]
+        }
+        if let data = defaults.data(forKey: "pairReadings"),
+           let saved = try? JSONDecoder().decode([PairReading].self, from: data) {
+            pairReadings = saved
+        } else {
+            pairReadings = []
         }
         serverURL = defaults.string(forKey: "serverURL") ?? ReadingClient.defaultServerURL
         if let saved = defaults.string(forKey: "deviceID") {
@@ -285,6 +301,107 @@ final class AppState: ObservableObject {
 
     func clearReadings() {
         threads = [:]
+        pairReadings = []
+    }
+
+    // MARK: Readings for two
+
+    /// Readings for two a week without Fate+. Joining a friend's reading never counts.
+    static let freePairStartsPerWeek = 1
+
+    /// When this phone last started a free reading for two.
+    private var lastFreePairStart: Date? {
+        let saved = defaults.double(forKey: "pairFreeStart")
+        return saved > 0 ? Date(timeIntervalSince1970: saved) : nil
+    }
+
+    /// The day the next free reading for two opens up, or nil if one can be started now.
+    var nextFreePairStart: Date? {
+        guard !isPlus, let last = lastFreePairStart else { return nil }
+        let next = last.addingTimeInterval(7 * 24 * 60 * 60)
+        return next > Date() ? next : nil
+    }
+
+    func pairReading(_ id: String) -> PairReading? { pairReadings.first { $0.id == id } }
+
+    private func pairClient() throws -> ReadingClient {
+        guard let client else {
+            throw ReadingClient.ServerError(message: "Readings for two need the live server. Turn it on in Settings.")
+        }
+        return client
+    }
+
+    /// Starts a reading for two with your psychic: draws your card and makes the invite.
+    func startPair(name: String, theme: PairTheme, question: String) async throws -> PairReading {
+        let pair = try await pairClient().startPair(psychicID: matchedPsychicID, userName: name, theme: theme, question: question)
+        if !isPlus { defaults.set(Date().timeIntervalSince1970, forKey: "pairFreeStart") }
+        keep(pair)
+        Analytics.track(.pairStarted, ["theme": theme.rawValue, "psychic": pair.psychicId])
+        return pair
+    }
+
+    /// What an invite code leads to. A reading this phone is already part of is saved on the way.
+    func lookUpPair(code: String) async throws -> PairLookup {
+        let found = try await pairClient().pair(code: code)
+        if case .mine(let pair) = found { keep(pair) }
+        return found
+    }
+
+    /// Joins a friend's reading: draws your card, and the psychic starts on the pair.
+    func joinPair(code: String, name: String) async throws -> PairReading {
+        let pair = try await pairClient().joinPair(code: code, userName: name)
+        keep(pair)
+        Analytics.track(.pairJoined, ["theme": pair.theme.rawValue, "psychic": pair.psychicId])
+        return pair
+    }
+
+    /// Asks the server where one reading stands. Quietly does nothing if it can't be reached.
+    func refreshPair(_ id: String) async {
+        guard let pair = pairReading(id), pair.isOpen, let client else { return }
+        if case .mine(let fresh)? = try? await client.pair(code: pair.code) { keep(fresh) }
+    }
+
+    /// Checks every reading still waiting on a friend or on the psychic. Run when the app comes forward.
+    func refreshOpenPairs() {
+        let open = pairReadings.filter(\.isOpen).map(\.id)
+        guard !open.isEmpty else { return }
+        Task { for id in open { await refreshPair(id) } }
+    }
+
+    func deletePair(_ id: String) {
+        pairReadings.removeAll { $0.id == id }
+    }
+
+    /// Opens an invite link (`asfate://pair/<code>`). Before onboarding is done, it is kept for afterwards.
+    func openPairLink(_ url: URL) {
+        guard let code = PairLink.code(from: url) else { return }
+        guard onboarded else {
+            pendingPairCode = code
+            return
+        }
+        openPair(code: code)
+    }
+
+    /// Shows the reading with this code if this phone is part of it, or the screen to join it.
+    func openPair(code: String) {
+        pendingPairCode = nil
+        let route: Route = pairReadings.first { $0.code == code }.map { .pair($0.id) } ?? .pairJoin(code)
+        if path.last != route { path = [route] }
+    }
+
+    private func keep(_ pair: PairReading) {
+        let before = pairReading(pair.id)
+        guard before != pair else { return }
+        var all = pairReadings.filter { $0.id != pair.id }
+        all.append(pair)
+        pairReadings = all.sorted { $0.created > $1.created }
+        if pair.status == .done, before?.status != .done, before != nil {
+            Analytics.track(.pairCompleted, ["theme": pair.theme.rawValue, "role": pair.role])
+        }
+    }
+
+    private func savePairReadings() {
+        if let data = try? JSONEncoder().encode(pairReadings) { defaults.set(data, forKey: "pairReadings") }
     }
 
     func greeting(for p: Psychic) -> String {

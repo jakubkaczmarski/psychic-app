@@ -181,6 +181,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = N928YN9H8Z;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "AsFate-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "As Fate";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.entertainment";
@@ -209,6 +210,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = N928YN9H8Z;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "AsFate-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "As Fate";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.entertainment";

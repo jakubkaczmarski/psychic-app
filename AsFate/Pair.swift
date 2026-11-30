@@ -36,8 +36,10 @@ enum PairTheme: String, Codable, CaseIterable, Identifiable {
 /// One of the two people, with the card they drew.
 struct PairPerson: Codable, Hashable {
     let name: String
-    /// The avatar they picked (see `AvatarChoice`), if any.
+    /// The avatar they picked (see `AvatarChoice`), or "photo", if any.
     var avatar: String? = nil
+    /// Where the server keeps their photo, when that is their avatar.
+    var photo: String? = nil
     let card: DrawnCard
 }
 
@@ -103,7 +105,7 @@ struct PairReading: Codable, Identifiable, Hashable {
 
 /// What someone holding an invite code sees before they join: who invited them and what about. No cards.
 struct PairInvite: Decodable, Hashable {
-    struct Inviter: Decodable, Hashable { let name: String; var avatar: String? = nil }
+    struct Inviter: Decodable, Hashable { let name: String; var avatar: String? = nil; var photo: String? = nil }
     let code: String
     let psychicId: String
     let theme: PairTheme
@@ -165,6 +167,11 @@ extension ReadingClient {
     func joinPair(code: String, userName: String, avatar: String? = nil) async throws -> PairReading {
         let data = try await jsonCall("POST", "v1/pairs/\(code)/join", body: JoinBody(userName: userName, avatar: avatar))
         return try JSONDecoder().decode(PairReading.self, from: data)
+    }
+
+    /// Withdraws an invitation nobody has joined yet.
+    func withdrawPair(code: String) async throws {
+        _ = try await jsonCall("DELETE", "v1/pairs/\(code)", body: nil as JoinBody?)
     }
 
     /// Where a reading stands, or the invitation for someone yet to join.

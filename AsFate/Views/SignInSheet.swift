@@ -29,8 +29,8 @@ struct SignInSheet: View {
                 Text("Pick your icon")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.textSoft)
-                AvatarPicker(selection: $app.avatarID, name: app.userName.trimmingCharacters(in: .whitespaces))
-                Text("It's how friends see you. You can change it in Settings.")
+                AvatarPicker(selection: $app.avatarID, name: app.userName.trimmingCharacters(in: .whitespaces)) { app.uploadAvatarPhoto() }
+                Text("It's how friends see you: one of these, or your own photo. You can change it in Settings.")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.muted)
             }

@@ -99,7 +99,7 @@ struct PairStartView: View {
                     Text("How your friend sees you")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.textSoft)
-                    AvatarPicker(selection: $app.avatarID, name: trimmedName)
+                    AvatarPicker(selection: $app.avatarID, name: trimmedName) { app.uploadAvatarPhoto() }
                 }
 
                 if let next = app.nextFreePairStart {
@@ -241,7 +241,7 @@ struct PairJoinView: View {
                         .cardSurface()
                     }
                     HStack(spacing: 12) {
-                        PersonAvatar(name: invite.inviter.name, avatar: invite.inviter.avatar, size: 44)
+                        PersonAvatar(name: invite.inviter.name, avatar: invite.inviter.avatar, photo: invite.inviter.photo, size: 44)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(invite.inviter.name).font(Theme.display(19)).foregroundStyle(Theme.textBright)
                             Text("Invited you").font(.system(size: 14)).foregroundStyle(Theme.muted)
@@ -260,7 +260,7 @@ struct PairJoinView: View {
                         Text("How \(invite.inviter.name) sees you")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Theme.textSoft)
-                        AvatarPicker(selection: $app.avatarID, name: trimmedName)
+                        AvatarPicker(selection: $app.avatarID, name: trimmedName) { app.uploadAvatarPhoto() }
                     }
                     if let problem { PairNotice(text: problem) }
                     if reported {

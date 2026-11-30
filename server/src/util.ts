@@ -76,3 +76,24 @@ export function requireDevice(req: http.IncomingMessage, res: http.ServerRespons
 export function cleanAvatar(value: unknown): string | null {
   return typeof value === "string" && /^[a-z0-9-]{1,24}$/.test(value) ? value : null;
 }
+
+/**
+ * Reads a request body as bytes, refusing anything over `limit`. An oversized body is read to the end
+ * and thrown away (up to ten times the limit), so the client gets an answer instead of a dropped connection.
+ */
+export async function readBytes(req: http.IncomingMessage, limit: number): Promise<Buffer> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > limit * 10) break;
+    if (size <= limit) chunks.push(chunk as Buffer);
+  }
+  if (size > limit) throw new Error("too_large");
+  return Buffer.concat(chunks);
+}
+
+/** Where the app fetches someone's uploaded avatar photo, or null when they aren't using one. */
+export function photoPath(userID: string, avatar: string | null, hasPhoto: boolean, version: number): string | null {
+  return avatar === "photo" && hasPhoto ? `/v1/avatars/${userID}?v=${version}` : null;
+}

@@ -95,6 +95,18 @@ beforeEach(async () => {
 let devices = 0;
 const device = () => `acct-device-${Date.now()}-${++devices}`;
 
+/** Something shaped like a small JPEG: the right first bytes, then filler. */
+const jpeg = (size = 2000, fill = 7) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(size, fill)]);
+
+async function upload(token: string | undefined, bytes: Buffer) {
+  const res = await fetch(`${base}/v1/me/avatar`, {
+    method: "PUT",
+    headers: { "content-type": "image/jpeg", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: new Uint8Array(bytes),
+  });
+  return { status: res.status, body: (await res.json()) as { code?: string; user?: { avatar: string; photo: string } } };
+}
+
 async function call(method: string, path: string, o: { device?: string; token?: string; body?: object } = {}) {
   const res = await fetch(base + path, {
     method,
@@ -141,7 +153,7 @@ test("signing in creates the account once and returns a working session", { skip
   assert.notEqual(again.body.token, first.body.token);
 
   const renamed = await call("PATCH", "/v1/me", { token: again.body.token, body: { name: " Anastasia ", psychicId: "kaz", avatar: "moon" } });
-  assert.deepEqual(renamed.body.user, { id: first.body.user.id, name: "Anastasia", psychicId: "kaz", avatar: "moon" });
+  assert.deepEqual(renamed.body.user, { id: first.body.user.id, name: "Anastasia", psychicId: "kaz", avatar: "moon", photo: null });
   // Leaving the avatar out keeps it; null or something that isn't an avatar id clears it.
   assert.equal((await call("PATCH", "/v1/me", { token: again.body.token, body: { name: "Ana" } })).body.user.avatar, "moon");
   assert.equal((await call("PATCH", "/v1/me", { token: again.body.token, body: { avatar: "<script>" } })).body.user.avatar, null);
@@ -256,4 +268,58 @@ test("deleting the account removes everything of theirs and revokes the sign-in"
 
   // Signing in afterwards is a brand-new account.
   assert.equal((await appleSignIn("apple-ana", anaPhone)).status, 201);
+});
+
+test("an uploaded photo becomes the avatar, is served, and goes when it is no longer used", { skip }, async () => {
+  const anaPhone = device(), benPhone = device();
+  const ana = (await appleSignIn("apple-ana", anaPhone)).body;
+  const ben = (await appleSignIn("apple-ben", benPhone, { name: "Ben" })).body;
+
+  assert.equal((await upload(undefined, jpeg())).status, 401);
+  assert.equal((await upload(ana.token, Buffer.from("<html>not a photo, but long enough to pass the size check, padded out a little more to be sure of it</html>".repeat(2)))).status, 400);
+  assert.equal((await upload(ana.token, jpeg(400_000))).status, 413);
+  // Asking for "photo" without one doesn't make it so.
+  assert.equal((await call("PATCH", "/v1/me", { token: ana.token, body: { avatar: "photo" } })).body.user.avatar, null);
+
+  const first = await upload(ana.token, jpeg(2000, 1));
+  assert.equal(first.status, 200);
+  assert.equal(first.body.user!.avatar, "photo");
+  assert.equal(first.body.user!.photo, `/v1/avatars/${ana.user.id}?v=1`);
+  assert.equal((await call("GET", "/v1/me", { token: ana.token })).body.user.photo, `/v1/avatars/${ana.user.id}?v=1`);
+
+  const served = await fetch(base + first.body.user!.photo);
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get("content-type"), "image/jpeg");
+  assert.match(served.headers.get("cache-control") ?? "", /immutable/);
+  assert.deepEqual(Buffer.from(await served.arrayBuffer()), jpeg(2000, 1));
+
+  // A new photo gets a new address, so cached copies of the old one are never shown for it.
+  const second = await upload(ana.token, jpeg(2000, 2));
+  assert.equal(second.body.user!.photo, `/v1/avatars/${ana.user.id}?v=2`);
+  assert.equal((await fetch(`${base}/v1/avatars/${ana.user.id}?v=1`)).headers.get("cache-control"), "no-cache");
+
+  // It travels with a reading, for both people.
+  await upload(ben.token, jpeg(2000, 3));
+  const started = (await call("POST", "/v1/pairs", { device: anaPhone, token: ana.token, body: { psychicId: "selene", userName: "Ana", theme: "love", avatar: "photo" } })).body;
+  assert.equal(started.inviter.photo, `/v1/avatars/${ana.user.id}?v=2`);
+  assert.equal((await call("GET", `/v1/pairs/${started.code}`, { device: benPhone })).body.inviter.photo, started.inviter.photo);
+  const joined = (await call("POST", `/v1/pairs/${started.code}/join`, { device: benPhone, token: ben.token, body: { userName: "Ben", avatar: "photo" } })).body;
+  assert.equal(joined.friend.photo, `/v1/avatars/${ben.user.id}?v=1`);
+  // The reading always points at the current photo: replacing it changes what both people are sent,
+  // and removing it leaves them with no photo, not a stale one.
+  await upload(ana.token, jpeg(2000, 9));
+  assert.equal((await call("GET", `/v1/pairs/${started.code}`, { device: benPhone, token: ben.token })).body.inviter.photo, `/v1/avatars/${ana.user.id}?v=3`);
+
+  // Picking a built-in avatar removes the photo from the server.
+  assert.deepEqual((await call("PATCH", "/v1/me", { token: ana.token, body: { avatar: "moon" } })).body.user.photo, null);
+  assert.equal((await fetch(`${base}/v1/avatars/${ana.user.id}`)).status, 404);
+  const afterRemoval = (await call("GET", `/v1/pairs/${started.code}`, { device: benPhone, token: ben.token })).body;
+  assert.deepEqual([afterRemoval.inviter.avatar, afterRemoval.inviter.photo], ["photo", null]);
+  assert.equal((await db!.query("SELECT avatar_photo FROM users WHERE id = $1", [ana.user.id])).rows[0].avatar_photo, null);
+
+  // So does removing it outright, and deleting the account.
+  assert.equal((await call("DELETE", "/v1/me/avatar", { token: ben.token })).status, 200);
+  assert.equal((await call("GET", "/v1/me", { token: ben.token })).body.user.avatar, null);
+  assert.equal((await fetch(`${base}/v1/avatars/${ben.user.id}`)).status, 404);
+  assert.equal((await fetch(`${base}/v1/avatars/not-an-id`)).status, 404);
 });

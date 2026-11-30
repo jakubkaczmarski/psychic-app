@@ -84,7 +84,7 @@ extension ReadingClient {
         }
     }
     struct SignedIn: Decodable {
-        struct User: Decodable { let id: String; let name: String; var avatar: String? = nil }
+        struct User: Decodable { let id: String; let name: String; var avatar: String? = nil; var photo: String? = nil }
         let token: String
         let user: User
     }
@@ -92,6 +92,32 @@ extension ReadingClient {
     func signIn(identityToken: String, nonce: String, authorizationCode: String?, name: String, psychicID: String, avatar: String?) async throws -> SignedIn {
         let body = SignInBody(identityToken: identityToken, nonce: nonce, authorizationCode: authorizationCode, name: name, psychicId: psychicID, avatar: avatar)
         return try JSONDecoder().decode(SignedIn.self, from: try await jsonCall("POST", "v1/auth/apple", body: body))
+    }
+
+    /// The signed-in account as the server has it.
+    func me() async throws -> SignedIn.User {
+        struct Answer: Decodable { let user: SignedIn.User }
+        return try JSONDecoder().decode(Answer.self, from: try await jsonCall("GET", "v1/me", body: nil as Nothing?)).user
+    }
+
+    /// Uploads a photo (a small JPEG) as the account's avatar.
+    func uploadAvatarPhoto(_ jpeg: Data) async throws {
+        var request = URLRequest(url: baseURL.appendingPathComponent("v1/me/avatar"))
+        request.httpMethod = "PUT"
+        request.timeoutInterval = 30
+        request.setValue("image/jpeg", forHTTPHeaderField: "content-type")
+        request.setValue(deviceID, forHTTPHeaderField: "x-device-id")
+        if !Self.appKey.isEmpty { request.setValue(Self.appKey, forHTTPHeaderField: "x-moonlit-key") }
+        if let sessionToken { request.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "authorization") }
+        guard let (data, response) = try? await URLSession.shared.upload(for: request, from: jpeg) else {
+            throw ServerError(message: "Your photo couldn't be sent. Check your connection and try again.")
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            throw ServerError(message: answer?["message"] as? String ?? "Your photo couldn't be saved (error \(status)).",
+                              code: answer?["code"] as? String)
+        }
     }
 
     /// Saves the avatar on the account, so friends see it.

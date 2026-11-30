@@ -115,7 +115,7 @@ struct PairView: View {
                 if !app.path.isEmpty { app.path.removeLast() }
             }
         } message: {
-            Text(pair.other == nil ? "The invitation stops working for you, and can't be brought back."
+            Text(pair.other == nil ? "The invitation is withdrawn and can't be brought back."
                  : "\(pair.other?.name ?? "Your friend") keeps their copy.")
         }
         .reportDialog("Report \(pair.other?.name ?? "this person")?", isPresented: $showReport) { reason in
@@ -190,8 +190,8 @@ struct PairView: View {
 
     private func cards(_ pair: PairReading, cardWidth: CGFloat) -> some View {
         HStack(alignment: .top, spacing: 16) {
-            person(pair.inviter, name: pair.inviter.name, avatar: pair.inviter.avatar, label: pair.isInviter ? "You" : pair.inviter.name, pair: pair, width: cardWidth)
-            person(pair.friend, name: pair.friend?.name ?? pair.invited, avatar: pair.friend?.avatar, label: pair.isInviter ? (pair.friend?.name ?? pair.invited ?? "Your friend") : "You", pair: pair, width: cardWidth)
+            person(pair.inviter, name: pair.inviter.name, avatar: pair.inviter.avatar, photo: pair.inviter.photo, label: pair.isInviter ? "You" : pair.inviter.name, pair: pair, width: cardWidth)
+            person(pair.friend, name: pair.friend?.name ?? pair.invited, avatar: pair.friend?.avatar, photo: pair.friend?.photo, label: pair.isInviter ? (pair.friend?.name ?? pair.invited ?? "Your friend") : "You", pair: pair, width: cardWidth)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 20)
@@ -202,10 +202,10 @@ struct PairView: View {
     }
 
     /// One of the two: their avatar and name over the card they drew. `name` is nil until someone has joined.
-    private func person(_ person: PairPerson?, name: String?, avatar: String?, label: String, pair: PairReading, width: CGFloat) -> some View {
+    private func person(_ person: PairPerson?, name: String?, avatar: String?, photo: String?, label: String, pair: PairReading, width: CGFloat) -> some View {
         VStack(spacing: 10) {
             if let name {
-                PersonAvatar(name: name, avatar: avatar, size: 46)
+                PersonAvatar(name: name, avatar: avatar, photo: photo, size: 46)
             } else {
                 Circle()
                     .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
@@ -391,7 +391,7 @@ struct PairShareCard: View {
             HStack(alignment: .top, spacing: 18) {
                 ForEach([pair.inviter, pair.friend].compactMap { $0 }, id: \.self) { person in
                     VStack(spacing: 8) {
-                        PersonAvatar(name: person.name, avatar: person.avatar, size: 40)
+                        PersonAvatar(name: person.name, avatar: person.avatar, photo: person.photo, size: 40)
                         Text(person.name.uppercased()).font(Theme.eyebrow).tracking(1.2).foregroundStyle(Theme.gold).lineLimit(1)
                         PairCardView(card: person.card, playing: pair.isPlaying)
                             .frame(width: 116, height: 116 / TarotArt.aspect)

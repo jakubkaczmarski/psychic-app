@@ -125,6 +125,11 @@ CREATE INDEX IF NOT EXISTS push_tokens_user ON push_tokens (user_id);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar text;
 ALTER TABLE pair_readings ADD COLUMN IF NOT EXISTS inviter_avatar text;
 ALTER TABLE pair_readings ADD COLUMN IF NOT EXISTS friend_avatar text;
+
+-- A photo someone uploaded as their avatar: a small square JPEG the app has already cropped and shrunk.
+-- users.avatar is 'photo' while it is in use. The version changes with every upload, so copies can be cached.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_photo bytea;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_photo_version integer NOT NULL DEFAULT 0;
 `;
 
 export interface Store {

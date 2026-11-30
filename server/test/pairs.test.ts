@@ -132,6 +132,9 @@ test("each person's chosen avatar travels with the reading", { skip }, async () 
   // No avatar, or something that isn't an avatar id, means none.
   assert.equal((await start(device())).body.inviter.avatar, null);
   assert.equal((await start(device(), { avatar: "../../etc" })).body.inviter.avatar, null);
+  // Someone without an account has no uploaded photo to appear as.
+  const anonymous = (await start(device(), { avatar: "photo" })).body.inviter;
+  assert.deepEqual([anonymous.avatar, anonymous.photo], [null, null]);
 });
 
 test("the friend never draws the inviter's card", { skip }, async () => {
@@ -203,6 +206,23 @@ test("an invitation nobody joined expires", { skip }, async () => {
   await db!.query("UPDATE pair_readings SET expires_at = now() - interval '2 days' WHERE code = $1", [body.code]);
   await pairs.prune();
   assert.equal((await call("GET", `/v1/pairs/${body.code}`, ana)).status, 404);
+});
+
+test("an invitation can be withdrawn by the person who made it, until someone joins", { skip }, async () => {
+  const ana = device(), ben = device();
+  const { body } = await start(ana);
+  // Not by someone else.
+  assert.equal((await call("DELETE", `/v1/pairs/${body.code}`, ben)).status, 404);
+  assert.equal((await call("DELETE", `/v1/pairs/${body.code}`, ana)).status, 200);
+  assert.equal((await call("GET", `/v1/pairs/${body.code}`, ben)).status, 404);
+  assert.equal((await call("POST", `/v1/pairs/${body.code}/join`, ben, { userName: "Ben" })).status, 404);
+
+  // Once it is a reading two people share, neither can delete it for the other.
+  const shared = (await start(ana)).body.code;
+  await call("POST", `/v1/pairs/${shared}/join`, ben, { userName: "Ben" });
+  assert.equal((await call("DELETE", `/v1/pairs/${shared}`, ana)).body.code, "joined");
+  assert.equal((await call("DELETE", `/v1/pairs/${shared}`, ben)).status, 404);
+  await finished(shared, ben);
 });
 
 test("bad requests are turned away", { skip }, async () => {

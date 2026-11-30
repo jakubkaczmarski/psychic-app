@@ -5,8 +5,9 @@ import Foundation
 struct Friend: Decodable, Identifiable, Hashable {
     let id: String
     let name: String
-    /// The avatar they picked, if any.
+    /// The avatar they picked, if any, and where their photo is when that is it.
     var avatar: String? = nil
+    var photo: String? = nil
     let psychicId: String?
     /// They have turned today's card (only known once you have turned yours).
     let turnedToday: Bool
@@ -19,6 +20,7 @@ struct IncomingPair: Decodable, Identifiable, Hashable {
     let code: String
     let inviterName: String
     var inviterAvatar: String? = nil
+    var inviterPhoto: String? = nil
     let theme: PairTheme
     let question: String
     let psychicId: String
@@ -43,7 +45,7 @@ enum ReportReason: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .harassment: "Harassment or bullying"
-        case .inappropriate: "Offensive name or question"
+        case .inappropriate: "Offensive name, photo or question"
         case .spam: "Spam"
         case .other: "Something else"
         }

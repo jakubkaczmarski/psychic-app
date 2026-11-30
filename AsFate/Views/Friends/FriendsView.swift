@@ -123,7 +123,7 @@ struct FriendsView: View {
             EyebrowText("Waiting for you")
             ForEach(invitations) { invitation in
                 VStack(alignment: .leading, spacing: 12) {
-                    PersonAvatar(name: invitation.inviterName, avatar: invitation.inviterAvatar, size: 40)
+                    PersonAvatar(name: invitation.inviterName, avatar: invitation.inviterAvatar, photo: invitation.inviterPhoto, size: 40)
                     Text("\(invitation.inviterName) drew a card and saved one for you")
                         .font(Theme.display(20))
                         .foregroundStyle(Theme.textBright)
@@ -172,7 +172,7 @@ struct FriendsView: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
-                        PersonAvatar(name: friend.name, avatar: friend.avatar, size: 28)
+                        PersonAvatar(name: friend.name, avatar: friend.avatar, photo: friend.photo, size: 28)
                         Text(friend.name).font(Theme.display(21)).foregroundStyle(Theme.textBright)
                     }
                     if let card = friend.card {

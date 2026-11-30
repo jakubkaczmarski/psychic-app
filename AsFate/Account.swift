@@ -94,6 +94,26 @@ extension ReadingClient {
         return try JSONDecoder().decode(SignedIn.self, from: try await jsonCall("POST", "v1/auth/apple", body: body))
     }
 
+    /// Uploads a photo (a small JPEG) as the account's avatar.
+    func uploadAvatarPhoto(_ jpeg: Data) async throws {
+        var request = URLRequest(url: baseURL.appendingPathComponent("v1/me/avatar"))
+        request.httpMethod = "PUT"
+        request.timeoutInterval = 30
+        request.setValue("image/jpeg", forHTTPHeaderField: "content-type")
+        request.setValue(deviceID, forHTTPHeaderField: "x-device-id")
+        if !Self.appKey.isEmpty { request.setValue(Self.appKey, forHTTPHeaderField: "x-moonlit-key") }
+        if let sessionToken { request.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "authorization") }
+        guard let (data, response) = try? await URLSession.shared.upload(for: request, from: jpeg) else {
+            throw ServerError(message: "Your photo couldn't be sent. Check your connection and try again.")
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            throw ServerError(message: answer?["message"] as? String ?? "Your photo couldn't be saved (error \(status)).",
+                              code: answer?["code"] as? String)
+        }
+    }
+
     /// Saves the avatar on the account, so friends see it.
     func saveAvatar(_ avatar: String?) async throws {
         _ = try await jsonCall("PATCH", "v1/me", body: AvatarBody(avatar: avatar))

@@ -134,7 +134,12 @@ Two friends each draw a card, at different times, and the psychic reads the pair
 - **Reading:** written once by the server and the same for both. The inviter's screen updates while it's open, and the app checks again whenever it comes to the front.
 - **Notifications:** the waiting screen offers "Tell me when my friend has drawn". With notifications allowed, the inviter gets a push when the reading is ready, and a friend gets one when you start "Read together" with them. Tapping it opens that reading or invitation. The permission prompt is never shown at launch.
 - **After:** it is kept in the readings list on both phones and can be shared as an image.
-- Each person is shown with an avatar, the same wherever they appear (the reading, the share image, the invitation, the friends list). There are twelve to pick from (sun, moon, stars, eye, flame, leaf, cat, bird, crown, heart, lightning, water): on the sign-in sheet when creating an account, on the start and join screens, and under **Settings → You**. Signing in to an account that already has one brings it back. Without a pick it is their initial on a disc whose colour comes from their name. The set lives in `AvatarChoice` (`AsFate/Views/Components.swift`); the server stores only the chosen id, with the reading and on the account.
+- Each person is shown with an avatar in a gold ring, the same wherever they appear (the reading, the share image, the invitation, the friends list). It is one of:
+  - **Twelve details from the tarot deck:** The Sun, The Moon, The Star, The Fool, The Magician, The High Priestess, The Empress, The Lovers, Strength, The Hermit, Wheel of Fortune and Temperance, each a round crop of the card art the app already ships. The set, with where each crop is centred, is `AvatarChoice` in `AsFate/Views/Components.swift`.
+  - **Your own photo,** chosen from the photo library with the system picker (which needs no permission prompt and hands over only the picture you pick). The app crops it to a centred square and shrinks it to 256 pixels before it leaves the phone; re-encoding also drops the original's metadata, including where it was taken. It needs an account. Before you have one it waits on the phone and is sent when you sign in.
+  - **Your initial** in gold on midnight blue, when you've picked nothing.
+- You pick on the sign-in sheet when creating an account, on the start and join screens, and under **Settings → You**. Signing in to an account that already has a tarot avatar brings it back.
+- The server stores the chosen id with each reading and on the account. A photo is stored on the account and removed as soon as you pick something else or delete the account; readings keep only the address it was served from.
 - Without Fate+, one reading for two can be started per week (checked on the phone, like the daily messages). Joining a friend's reading is always free.
 - It needs the live server with a database; in demo mode the start screen says so.
 - Starting or joining asks you to sign in first (see Accounts).
@@ -216,6 +221,8 @@ Screens say "For entertainment only" without labelling the psychics as AI, for a
 | `POST /v1/auth/apple` | Sign in with Apple. Takes `{ identityToken, nonce, authorizationCode?, name?, psychicId? }` and returns `{ token, user }`. The token goes in `Authorization: Bearer …` on later requests |
 | `GET /v1/me`, `PATCH /v1/me` | The signed-in account; change its name, psychic or avatar |
 | `POST /v1/auth/signout` | Ends this session |
+| `PUT /v1/me/avatar`, `DELETE /v1/me/avatar` | Upload a photo as your avatar (a JPEG of at most 300 KB, checked by its first bytes), or remove it |
+| `GET /v1/avatars/<id>?v=<version>` | Someone's avatar photo. With the current `v`, it can be cached for good |
 | `DELETE /v1/account` | Deletes the account, its sessions and linked phones, and every reading for two it took part in, then revokes the sign-in at Apple |
 | `GET /v1/friends` | Friends with their cards of the day, invitations to read together, and blocked people |
 | `DELETE /v1/friends/<id>`, `POST /v1/friends/<id>/block`, `POST /v1/friends/<id>/report`, `DELETE /v1/blocks/<id>` | Remove, block, report and unblock |
@@ -329,6 +336,7 @@ To use Psychic Studio, deploy `studio/` as a second service with a persistent vo
 | `AsFate/Views/SignInSheet.swift` | The Sign in with Apple sheet |
 | `AsFate/Nearby.swift` | The phones-held-together easter egg: finding the other phone, measuring the distance, and the hand-over. The drifting stars and the constellation are in `Views/NightCollage.swift` |
 | `AsFate/Push.swift` | Push notifications from the server: registration and what a notification opens. `AppDelegate` in `MorningMessages.swift` receives them |
+| `AsFate/AvatarPhotos.swift` | Avatar photos: cropping and keeping your own, fetching other people's |
 | `AsFate/Friends.swift` | Friends, add-me links, block and report: the model and the server calls |
 | `AsFate/Views/Friends/` | The Friends screen and the screen an add-me link opens |
 | `AsFate.entitlements` | The Sign in with Apple and push notification capabilities |
@@ -343,6 +351,8 @@ To use Psychic Studio, deploy `studio/` as a second service with a persistent vo
 - Add links to your Terms of Use (EULA) and Privacy Policy on the paywall and in the App Store description: Apple requires them for subscriptions.
 
 - Update the Privacy Policy and the App Store privacy answers for accounts: the server now stores a user ID from Apple and a first name (both linked to the person, used for app functionality, not for tracking), the cards and text of readings for two, who is friends with whom, and the card of the day each signed-in person last turned. No email is collected.
+- Avatar photos are content other people see. A report says who was reported; to take a photo down, run `UPDATE users SET avatar_photo = NULL, avatar = NULL WHERE id = '<their id>'`. Nothing checks photos automatically.
+- Add photos to the Privacy Policy and the App Store privacy answers (a photo the person chooses, linked to them, used for app functionality).
 - Decide who reads the `reports` table and how they are told about a new report; today a report is only stored and logged.
 - Try the phones-held-together easter egg on two real iPhones, including one without ultra-wideband (an SE or 16e) for the Bluetooth fallback, and tune the touch distance and signal threshold in `Nearby.swift` if it fires too early or too late.
 - Turn on Push Notifications for the app ID, create an APNs key and set `APNS_KEY_ID` and `APNS_PRIVATE_KEY` on the server. Then send yourself a real notification from a signed build on a phone: that path can't be exercised in the simulator.

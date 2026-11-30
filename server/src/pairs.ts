@@ -78,11 +78,13 @@ interface Row {
   inviter_user: string | null;
   inviter_name: string;
   inviter_avatar: string | null;
+  inviter_photo: string | null;
   inviter_card: StoredCard;
   friend_device: string | null;
   friend_user: string | null;
   friend_name: string | null;
   friend_avatar: string | null;
+  friend_photo: string | null;
   friend_card: StoredCard | null;
   /** Set when the reading was started with "Read together": the only account that may join. */
   invited_user: string | null;
@@ -140,9 +142,9 @@ export function pairRoutes(deps: PairDeps) {
       deck,
       theme: row.theme,
       question: row.question,
-      inviter: { name: row.inviter_name, avatar: row.inviter_avatar, card: publicCard(drawn(deck, row.inviter_card), row.inviter_name) },
+      inviter: { name: row.inviter_name, avatar: row.inviter_avatar, photo: row.inviter_photo, card: publicCard(drawn(deck, row.inviter_card), row.inviter_name) },
       friend: row.friend_card
-        ? { name: row.friend_name ?? "", avatar: row.friend_avatar, card: publicCard(drawn(deck, row.friend_card), row.friend_name ?? "") }
+        ? { name: row.friend_name ?? "", avatar: row.friend_avatar, photo: row.friend_photo, card: publicCard(drawn(deck, row.friend_card), row.friend_name ?? "") }
         : null,
       // Who it is waiting for, when it was addressed to a friend rather than shared as a link.
       invited: row.invited_name,
@@ -160,7 +162,7 @@ export function pairRoutes(deps: PairDeps) {
     psychicId: row.psychic_id,
     theme: row.theme,
     question: row.question,
-    inviter: { name: row.inviter_name, avatar: row.inviter_avatar },
+    inviter: { name: row.inviter_name, avatar: row.inviter_avatar, photo: row.inviter_photo },
     expiresAt: row.expires_at.toISOString(),
   });
 
@@ -179,6 +181,16 @@ export function pairRoutes(deps: PairDeps) {
     }
     return user;
   }
+
+  /**
+   * How someone appears in a reading: the avatar they sent, and where their photo is if that is their
+   * avatar. Only an account with an uploaded photo can appear as one.
+   */
+  const look = (avatar: unknown, user: User | null): [string | null, string | null] => {
+    const id = cleanAvatar(avatar);
+    if (id !== "photo") return [id, null];
+    return user?.photo ? ["photo", user.photo] : [null, null];
+  };
 
   const find = async (db: pg.Pool, code: string): Promise<Row | undefined> =>
     (await db.query<Row>("SELECT * FROM pair_readings WHERE code = $1", [code])).rows[0];
@@ -283,12 +295,12 @@ export function pairRoutes(deps: PairDeps) {
     }
     const deck = persona.deck ?? "tarot";
     const card = stored(deal(deck, 1)[0]);
-    const values = [body.psychicId, deck, theme, question, device, name, JSON.stringify(card), user?.id ?? null, invited?.id ?? null, invited?.name ?? null, cleanAvatar(body.avatar)];
+    const values = [body.psychicId, deck, theme, question, device, name, JSON.stringify(card), user?.id ?? null, invited?.id ?? null, invited?.name ?? null, ...look(body.avatar, user)];
     // A new code can collide with an existing one; try again with another.
     for (let tries = 0; tries < 5; tries++) {
       const inserted = await db.query<Row>(
-        `INSERT INTO pair_readings (id, code, psychic_id, deck, theme, question, inviter_device, inviter_name, inviter_card, inviter_user, invited_user, invited_name, inviter_avatar, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now() + interval '${INVITE_DAYS} days')
+        `INSERT INTO pair_readings (id, code, psychic_id, deck, theme, question, inviter_device, inviter_name, inviter_card, inviter_user, invited_user, invited_name, inviter_avatar, inviter_photo, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now() + interval '${INVITE_DAYS} days')
          ON CONFLICT (code) DO NOTHING RETURNING *`,
         [crypto.randomUUID(), newCode(), ...values],
       );
@@ -315,12 +327,12 @@ export function pairRoutes(deps: PairDeps) {
     if (!device) return;
 
     let name = "";
-    let avatar: string | null = null;
+    let avatar: unknown = null;
     try {
       const parsed = await readJSON(req);
       if (parsed && typeof parsed === "object") {
         name = cleanName((parsed as Record<string, unknown>).userName);
-        avatar = cleanAvatar((parsed as Record<string, unknown>).avatar);
+        avatar = (parsed as Record<string, unknown>).avatar;
       }
     } catch {
       return sendJSON(res, 400, { code: "bad_request", message: "Body must be valid JSON under 200 KB." });
@@ -356,11 +368,11 @@ export function pairRoutes(deps: PairDeps) {
     const claimed = (
       await db.query<Row>(
         `UPDATE pair_readings
-         SET friend_device = $2, friend_name = $3, friend_card = $4, friend_user = $5, friend_avatar = $6, status = 'reading',
+         SET friend_device = $2, friend_name = $3, friend_card = $4, friend_user = $5, friend_avatar = $6, friend_photo = $7, status = 'reading',
              joined_at = now(), reading_started_at = now(), attempts = 1
          WHERE id = $1 AND status = 'waiting' AND friend_device IS NULL AND expires_at > now()
          RETURNING *`,
-        [row.id, device, name, JSON.stringify(stored(card)), user?.id ?? null, avatar],
+        [row.id, device, name, JSON.stringify(stored(card)), user?.id ?? null, ...look(avatar, user)],
       )
     ).rows[0];
     // Two people joined at the same moment and the other one got there first.

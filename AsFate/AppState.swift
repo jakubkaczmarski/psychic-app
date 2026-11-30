@@ -38,13 +38,35 @@ final class AppState: ObservableObject {
     @Published var threads: [String: [ChatMessage]] { didSet { saveThreads() } }
     /// Readings for two this phone started or joined, newest first.
     @Published private(set) var pairReadings: [PairReading] { didSet { savePairReadings() } }
-    /// The avatar you picked for readings for two and your friends list (see `AvatarChoice`). Nil: your initial.
+    /// The avatar you picked for readings for two and your friends list: one of `AvatarChoice`, or "photo"
+    /// for your own picture (see `AvatarPhotos`). Nil: your initial.
     @Published var avatarID: String? {
         didSet {
             defaults.set(avatarID, forKey: "avatar")
             guard avatarID != oldValue, account != nil, let client else { return }
-            let avatar = avatarID
-            Task { try? await client.saveAvatar(avatar) }
+            if avatarID == "photo" {
+                uploadAvatarPhoto()
+            } else {
+                // Picking anything else also removes the photo from the server; it stays on this phone.
+                let avatar = avatarID
+                Task { try? await client.saveAvatar(avatar) }
+            }
+        }
+    }
+    /// Why your photo couldn't be saved on your account, if it couldn't. Shown beside the picker.
+    @Published var avatarProblem: String?
+
+    /// Sends your photo to your account, so the other person in a reading and your friends see it.
+    /// Before you have an account it waits on the phone and is sent when you sign in.
+    func uploadAvatarPhoto() {
+        avatarProblem = nil
+        guard account != nil, let client, let jpeg = AvatarPhotos.shared.ownData else { return }
+        Task {
+            do {
+                try await withSession { try await client.uploadAvatarPhoto(jpeg) }
+            } catch {
+                avatarProblem = error.localizedDescription
+            }
         }
     }
     /// The signed-in account, if any. Only readings for two need one.
@@ -104,6 +126,7 @@ final class AppState: ObservableObject {
     private var client: ReadingClient? {
         let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let url = URL(string: trimmed), url.scheme != nil else { return nil }
+        AvatarPhotos.shared.baseURL = url
         return ReadingClient(baseURL: url, deviceID: deviceID, sessionToken: account == nil ? nil : SessionStore.load())
     }
 
@@ -123,7 +146,8 @@ final class AppState: ObservableObject {
         } else {
             pairReadings = []
         }
-        avatarID = AvatarChoice.find(defaults.string(forKey: "avatar"))?.id
+        let savedAvatar = defaults.string(forKey: "avatar")
+        avatarID = savedAvatar == "photo" && AvatarPhotos.shared.own != nil ? "photo" : AvatarChoice.find(savedAvatar)?.id
         if let data = defaults.data(forKey: "account"), let saved = try? JSONDecoder().decode(Account.self, from: data) {
             account = saved
         } else {
@@ -372,7 +396,12 @@ final class AppState: ObservableObject {
         SessionStore.save(signedIn.token)
         account = Account(id: signedIn.user.id, name: signedIn.user.name, appleUserID: credential.user)
         // An account that already had an icon keeps it: the one saved on the server replaces this phone's avatar pick.
-        if let saved = AvatarChoice.find(signedIn.user.avatar) { avatarID = saved.id }
+        if avatarID == "photo" {
+            // A photo chosen before signing in has been waiting on the phone.
+            uploadAvatarPhoto()
+        } else if let saved = AvatarChoice.find(signedIn.user.avatar) {
+            avatarID = saved.id
+        }
         Analytics.track(.signedIn)
         sendPushToken()
     }

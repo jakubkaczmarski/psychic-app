@@ -316,7 +316,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/v1/reading") {
       return await handleReading(req, res);
     }
-    if (url.pathname.startsWith("/v1/auth/") || url.pathname === "/v1/me" || url.pathname === "/v1/account") {
+    if (url.pathname.startsWith("/v1/auth/") || url.pathname.startsWith("/v1/me") || url.pathname.startsWith("/v1/avatars/") || url.pathname === "/v1/account") {
       if (!accounts) return sendJSON(res, 503, { code: "accounts_unavailable", message: "Signing in isn't available right now." });
       if (await accounts.handle(req, res, url)) return;
     }

@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -78,71 +79,88 @@ struct Pill: View {
     }
 }
 
-/// The avatars people can pick from. Each is a symbol on a coloured disc; the id is what is saved and
-/// sent to the server, so the other person in a reading sees the same one.
+/// The avatars people can pick from: round details from the tarot deck the app already uses, so they
+/// belong with everything else on screen. The id is what is saved and sent to the server, so the other
+/// person in a reading sees the same one.
 struct AvatarChoice: Identifiable, Hashable {
     let id: String
     /// What VoiceOver calls it.
     let name: String
-    /// SF Symbol name.
-    let symbol: String
-    let tintHex: UInt32
+    /// The card image in the asset catalog.
+    let asset: String
+    /// The point of the card (0...1 across and down) that sits in the middle of the circle.
+    let focusX: CGFloat
+    let focusY: CGFloat
+    /// How far in the circle is zoomed: 1 shows the card's full width.
+    let zoom: CGFloat
 
     static let all: [AvatarChoice] = [
-        .init(id: "sun", name: "Sun", symbol: "sun.max.fill", tintHex: 0x9A6A24),
-        .init(id: "moon", name: "Moon", symbol: "moon.stars.fill", tintHex: 0x2F5F7C),
-        .init(id: "star", name: "Stars", symbol: "sparkles", tintHex: 0x6A58B4),
-        .init(id: "eye", name: "Eye", symbol: "eye.fill", tintHex: 0x7A4E8C),
-        .init(id: "flame", name: "Flame", symbol: "flame.fill", tintHex: 0x9A3B4A),
-        .init(id: "leaf", name: "Leaf", symbol: "leaf.fill", tintHex: 0x4A7A5E),
-        .init(id: "cat", name: "Cat", symbol: "cat.fill", tintHex: 0x3D3F6E),
-        .init(id: "bird", name: "Bird", symbol: "bird.fill", tintHex: 0x3F6F6A),
-        .init(id: "crown", name: "Crown", symbol: "crown.fill", tintHex: 0x8A5A2B),
-        .init(id: "heart", name: "Heart", symbol: "heart.fill", tintHex: 0xA0465A),
-        .init(id: "bolt", name: "Lightning", symbol: "bolt.fill", tintHex: 0x4B5FA8),
-        .init(id: "drop", name: "Water", symbol: "drop.fill", tintHex: 0x2D6A8A),
+        .init(id: "sun", name: "The Sun", asset: "tarot_sun", focusX: 0.5, focusY: 0.2, zoom: 1.55),
+        .init(id: "moon", name: "The Moon", asset: "tarot_moon", focusX: 0.5, focusY: 0.18, zoom: 1.9),
+        .init(id: "star", name: "The Star", asset: "tarot_star", focusX: 0.5, focusY: 0.2, zoom: 1.8),
+        .init(id: "fool", name: "The Fool", asset: "tarot_fool", focusX: 0.52, focusY: 0.27, zoom: 1.7),
+        .init(id: "magician", name: "The Magician", asset: "tarot_magician", focusX: 0.5, focusY: 0.3, zoom: 1.7),
+        .init(id: "priestess", name: "The High Priestess", asset: "tarot_high_priestess", focusX: 0.5, focusY: 0.28, zoom: 1.8),
+        .init(id: "empress", name: "The Empress", asset: "tarot_empress", focusX: 0.5, focusY: 0.3, zoom: 1.8),
+        .init(id: "lovers", name: "The Lovers", asset: "tarot_lovers", focusX: 0.5, focusY: 0.22, zoom: 1.6),
+        .init(id: "strength", name: "Strength", asset: "tarot_strength", focusX: 0.46, focusY: 0.36, zoom: 1.35),
+        .init(id: "hermit", name: "The Hermit", asset: "tarot_hermit", focusX: 0.47, focusY: 0.24, zoom: 1.8),
+        .init(id: "wheel", name: "Wheel of Fortune", asset: "tarot_wheel_of_fortune", focusX: 0.5, focusY: 0.47, zoom: 1.35),
+        .init(id: "temperance", name: "Temperance", asset: "tarot_temperance", focusX: 0.5, focusY: 0.25, zoom: 1.8),
     ]
 
     static func find(_ id: String?) -> AvatarChoice? { all.first { $0.id == id } }
 }
 
-/// A person's avatar: the one they picked, or else their initial on a disc whose colour comes from
-/// their name. Either way it looks the same wherever they appear.
+/// A person's avatar in a gold ring: the tarot detail they picked, their own photo, or else their
+/// initial in gold on midnight blue. Either way it looks the same wherever they appear.
 struct PersonAvatar: View {
     let name: String
-    /// The id of the avatar they picked (see `AvatarChoice`). Nil or unknown: their initial.
+    /// The id of the avatar they picked (see `AvatarChoice`), or "photo". Nil or unknown: their initial.
     var avatar: String? = nil
+    /// Where the server keeps their uploaded photo, when "photo" is their avatar.
+    var photo: String? = nil
+    /// A photo already in hand (your own), shown without asking the server.
+    var image: UIImage? = nil
     var size: CGFloat = 44
-
-    private static let tints: [UInt32] = [0x6A58B4, 0x8C6634, 0x4A7A5E, 0x2F5F7C, 0x9A3B4A, 0x7A4E8C, 0x3F6F6A]
+    @ObservedObject private var photos = AvatarPhotos.shared
 
     private var choice: AvatarChoice? { AvatarChoice.find(avatar) }
     private var initial: String {
         name.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() } ?? "?"
     }
-    private var tint: Color {
-        if let choice { return Color(hex: choice.tintHex) }
-        let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return Color(hex: Self.tints[Int(Daily.stableHash(key) % UInt64(Self.tints.count))])
-    }
 
     var body: some View {
-        Group {
-            if let choice {
-                Image(systemName: choice.symbol).font(.system(size: size * 0.44))
+        // A photo that hasn't arrived yet (or has been removed) falls back to the initial.
+        let picture = avatar == "photo" ? (image ?? photos.image(for: photo)) : nil
+        return ZStack {
+            if let picture {
+                Image(uiImage: picture).resizable().scaledToFill()
+            } else if let choice {
+                detail(of: choice)
             } else {
-                Text(initial).font(Theme.display(size * 0.46, .medium))
+                LinearGradient(colors: [Night.skyTop, Night.panel], startPoint: .top, endPoint: .bottom)
+                Text(initial).font(Theme.display(size * 0.5, .medium)).foregroundStyle(Night.gold)
             }
         }
-        .foregroundStyle(Night.cream)
         .frame(width: size, height: size)
-        .background(
-            LinearGradient(colors: [tint, tint.opacity(0.55)], startPoint: .topLeading, endPoint: .bottomTrailing),
-            in: Circle()
-        )
-        .overlay(Circle().stroke(Night.gold.opacity(0.85), lineWidth: max(1, size * 0.035)))
-        .overlay(Circle().inset(by: size * 0.07).stroke(Night.gold.opacity(0.3), lineWidth: 0.75))
+        .clipShape(Circle())
+        // A gilt frame: a gold ring with a thin dark line inside it, like the card frames.
+        .overlay(Circle().strokeBorder(Night.gold, lineWidth: max(1.5, size * 0.05)))
+        .overlay(Circle().inset(by: max(1.5, size * 0.05)).strokeBorder(Night.panel.opacity(0.55), lineWidth: 0.75))
         .accessibilityHidden(true)
+    }
+
+    /// The chosen part of a card, filling the circle.
+    private func detail(of choice: AvatarChoice) -> some View {
+        let width = size * choice.zoom
+        let height = width / TarotArt.aspect
+        return Image(choice.asset)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: width, height: height)
+            .offset(x: (0.5 - choice.focusX) * width, y: (0.5 - choice.focusY) * height)
+            .frame(width: size, height: size)
     }
 }
 
@@ -153,18 +171,44 @@ struct AvatarPicker: View {
     /// Whose initial the first option shows.
     let name: String
     var size: CGFloat = 50
+    /// Called after a new photo has been chosen and saved on the phone, so it can be uploaded.
+    var onPhoto: () -> Void = {}
+    @ObservedObject private var photos = AvatarPhotos.shared
+    @State private var picked: PhotosPickerItem?
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: size + 8, maximum: size + 24), spacing: 10)], spacing: 12) {
+            // Your own photo: choose one, or tap the one you have to use it again.
+            if photos.own != nil { option("photo", label: "Your photo") }
+            PhotosPicker(selection: $picked, matching: .images, photoLibrary: .shared()) {
+                Image(systemName: photos.own == nil ? "camera.fill" : "arrow.triangle.2.circlepath.camera.fill")
+                    .font(.system(size: size * 0.36))
+                    .foregroundStyle(Theme.gold)
+                    .frame(width: size, height: size)
+                    .overlay(Circle().strokeBorder(style: StrokeStyle(lineWidth: 1.2, dash: [4, 3])).foregroundStyle(Theme.gold.opacity(0.8)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(photos.own == nil ? "Choose a photo" : "Choose a different photo")
             option(nil, label: "Your initial")
             ForEach(AvatarChoice.all) { choice in option(choice.id, label: choice.name) }
+        }
+        .onChange(of: picked) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self), photos.setOwn(from: data) {
+                    // Switching to the photo uploads it; replacing the photo while it is already chosen needs telling.
+                    if selection == "photo" { onPhoto() } else { selection = "photo" }
+                }
+                picked = nil
+            }
         }
     }
 
     private func option(_ id: String?, label: String) -> some View {
         let selected = selection == id
         return Button { selection = id } label: {
-            PersonAvatar(name: name.isEmpty ? "?" : name, avatar: id, size: size)
+            PersonAvatar(name: name.isEmpty ? "?" : name, avatar: id, image: id == "photo" ? photos.own : nil, size: size)
                 .overlay(alignment: .bottomTrailing) {
                     if selected {
                         Image(systemName: "checkmark.circle.fill")

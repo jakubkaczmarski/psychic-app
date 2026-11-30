@@ -132,6 +132,9 @@ test("each person's chosen avatar travels with the reading", { skip }, async () 
   // No avatar, or something that isn't an avatar id, means none.
   assert.equal((await start(device())).body.inviter.avatar, null);
   assert.equal((await start(device(), { avatar: "../../etc" })).body.inviter.avatar, null);
+  // Someone without an account has no uploaded photo to appear as.
+  const anonymous = (await start(device(), { avatar: "photo" })).body.inviter;
+  assert.deepEqual([anonymous.avatar, anonymous.photo], [null, null]);
 });
 
 test("the friend never draws the inviter's card", { skip }, async () => {
